@@ -25,7 +25,7 @@ Modded files do not have to be the same size as the original, Aldnoah Engine sup
 
 Python 3 installed, also Pillow which is a Python Imaging Library. To install Pillow, open a command prompt and type `pip install pillow`
 
-If you want to make audio mods (replacing/adding new audio such as voiced audio, sounds, music, etc) you will need Harklight which is in my Kybernes Tools repository https://github.com/PythWare/Kybernes-Tools
+If you want to make audio mods (replacing/adding new audio such as voiced audio, sounds, music, etc) you will need Harklight which is in my Kybernes Tools repository https://gitlab.com/PythWare/kybernes-tools
 
 Noesis and specifically Joschuka's noesis files (https://github.com/Joschuka/Project-G1M) are needed if you want to view/convert G1M/G1T files. It's important to know the G1M/G1T formats have changed over the years across games so porting G1M/G1T files from other Koei Tecmo games may require some additional legwork. eArmada8 made a G1M tool for gust games that also works for other Koei Tecmo games so you may want to view it as well https://github.com/eArmada8/gust_stuff.
 
@@ -108,7 +108,7 @@ Depending on the game the unpacking may take a few minutes. If the status bar se
 
 You may see a comp_log.txt file. It'll probably have some lines saying things like "zlib decompress failed at IDX entry 5903 (BIN=LINKFILE_000.BIN, offset=0x170ABA00, size=0x25): Could not find a valid Omega-style zlib_header stream in blob; wrote raw to entry_03655.bin", that means Omega Force tagged a file with the compression marker in the IDX file, that's not an issue on your part or AE. No idea why Omega Force has some files marked as compressed that aren't compressed. Just ignore those kind of warnings, it's basically saying a file was flagged as compressed by the IDX file but isn't compressed.
 
-If you want GUI file modding tools like a Unit Data Editor, Stage Editor, etc then you may need to help by identifying which files store said data and then documenting the file's format. There are way too many files for me to find everything on my own, Warriors Orochi 3 alone has over 181k files when unpacked. I have started building a Unit Data Editor for Orochi 3 and Bladestorm Nightmare though. Use Batch Binary File Scanner (a tool I made) to scan through files quickly/easily. To help with finding specific files since files are extracted with incrementing filenames (a lot of the later Koei Tecmo games either strip filenames from the executable or obfuscate them, so Aldnoah Engine unpacks with incrementing filenames and extensions based on the file's data) and there will be thousands of files unpacked, I suggest using my Batch Binary File Scanner that scans binary files in the selected directory and all subdirectories within it. The link is https://github.com/PythWare/Batch-Binary-File-Scanner
+To help with finding specific files since files are extracted with incrementing filenames (a lot of the later Koei Tecmo games either strip filenames from the executable or obfuscate them, so Aldnoah Engine unpacks with incrementing filenames and extensions based on the file's data) and there will be thousands of files unpacked, I suggest using my Batch Binary File Scanner that scans binary files in the selected directory and all subdirectories within it. The link is https://gitlab.com/PythWare/batch-binary-file-scanner
 
 Most Omega Force games have signatureless subcontainers it seems, this is more documentation for those curious. They do have some containers with signatures but most subcontainers seem to be signatureless.
 
@@ -179,4 +179,4 @@ If you encounter any issues/have questions then let me know on here, reddit, or 
 
 I know the unit data for Warriors Orochi 3 is within the file entry_00032.bin, that's within the Pack_00 folder when you unpack Orochi 3.
 
-Kybernes Tools (my other repository) is recommended for using with Aldnoah Engine, that will be my other main repository for GUI modding tools for Koei Tecmo games such as Festum Conversion, Wild Liberd, Kybernes Scanner, etc. They're more independent tools so i'm keeping them in the Kybernes Tools repository instead of this one. https://github.com/PythWare/Kybernes-Tools
+Kybernes Tools (my other repository) is recommended for using with Aldnoah Engine, that will be my other main repository for GUI modding tools for Koei Tecmo games such as Festum Conversion, Wild Liberd, Kybernes Scanner, etc. They're more independent tools so i'm keeping them in the Kybernes Tools repository instead of this one. https://gitlab.com/PythWare/kybernes-tools
