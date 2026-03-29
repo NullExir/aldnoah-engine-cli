@@ -2,13 +2,13 @@
 
 Aldnoah Engine 2.02 will be the next big release that includes Editors/Modding Software such as Stage Editors, Unit Data Editors, String Editors, etc. 2.02 isn't ready to release yet but here are example images of the upcoming update:
 
-[](https://files.catbox.moe/72q784.PNG)
-[](https://files.catbox.moe/ue5jfa.PNG)
-[](https://files.catbox.moe/y1babz.PNG)
-[](https://files.catbox.moe/74e0jd.PNG)
-[](https://files.catbox.moe/02oer3.PNG)
-[](https://files.catbox.moe/91hqq5.PNG)
-[](https://files.catbox.moe/mcm753.PNG)
+![](https://files.catbox.moe/72q784.PNG)
+![](https://files.catbox.moe/ue5jfa.PNG)
+![](https://files.catbox.moe/y1babz.PNG)
+![](https://files.catbox.moe/74e0jd.PNG)
+![](https://files.catbox.moe/02oer3.PNG)
+![](https://files.catbox.moe/91hqq5.PNG)
+![](https://files.catbox.moe/mcm753.PNG)
 
 # Changes in 2.0
 
