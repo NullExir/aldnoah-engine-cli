@@ -1,6 +1,8 @@
-# AE 2.0 Release Info
+# AE 2.02 Release Info
 
-Aldnoah Engine 2.0 is released, it's a massive overhaul not just for the GUI but also the code for unpacking and other various things. Included are innovative features that only Aldnoah Engine has as of March 18 2026, the Constellation Mod Manager (the first of its kind, a truly unique mod manager unlike any other). Make sure to read the readme, it contains guides and info on how to use.
+Aldnoah Engine 2.02 will be the next big release that includes Editors/Modding Software such as Stage Editors, Unit Data Editors, String Editors, etc. 2.02 isn't ready to release yet but here are example images of the upcoming update:
+
+[]([[[[[[https://files.catbox.moe/72q784.PNG](https://files.catbox.moe/ue5jfa.PNG)](https://files.catbox.moe/y1babz.PNG)](https://files.catbox.moe/74e0jd.PNG)](https://files.catbox.moe/02oer3.PNG)](https://files.catbox.moe/91hqq5.PNG)](https://files.catbox.moe/mcm753.PNG))
 
 # Changes in 2.0
 
