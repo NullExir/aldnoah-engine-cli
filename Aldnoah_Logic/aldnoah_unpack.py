@@ -62,7 +62,7 @@ def looks_like_split_zlib(raw: bytes) -> bool:
     return True
 
 
-_NUM_RE = re.compile(r"(\d+)")
+NUM_RE = re.compile(r"(\d+)")
 
 
 def match_known_signature(data: bytes, off: int):
@@ -193,7 +193,7 @@ def decompress_zl_bytes(buf: bytes) -> bytes:
 
 def subcontainer_file_sort_key(path: str):
     stem = os.path.splitext(os.path.basename(path))[0]
-    nums = _NUM_RE.findall(stem)
+    nums = NUM_RE.findall(stem)
     if nums:
         try:
             return (0, int(nums[-1]), stem.lower())
@@ -1615,7 +1615,7 @@ def unpack_pair(
                 raw_error = None
                 did_decompress = False
 
-                # PC compressed (flag==1): ref-driven, keep split-zlib detection
+                # PC compressed (flag==1)
                 if compressed_sz > 0 and flag == 1:
                     try:
                         # If ref explicitly says split force split first
@@ -1840,16 +1840,13 @@ def unpack_multi_containers(
     current_idx = 0
     current_map = bin_maps[current_idx]
     current_size = bin_sizes[current_idx]
-    last_offset = -1
-
     def advance_container():
-        nonlocal current_idx, current_map, current_size, last_offset
+        nonlocal current_idx, current_map, current_size
         if current_idx + 1 >= len(bin_maps):
             return False
         current_idx += 1
         current_map = bin_maps[current_idx]
         current_size = bin_sizes[current_idx]
-        last_offset = -1
         update_status(
             f"Switching to next container [{current_idx}/{len(bin_maps) - 1}]: "
             f"{os.path.basename(bin_paths[current_idx])}",
@@ -1877,9 +1874,14 @@ def unpack_multi_containers(
             compressed_sz = vals.get("Compressed_Size", 0)
             flag = vals.get("Compression_Marker", 0)
 
-            if last_offset >= 0 and offset < last_offset:
-                advance_container()
-            last_offset = offset
+            if offset == 0 and container_counts[current_idx] > 0:
+                if not advance_container():
+                    update_status(
+                        f"Entry {i} resets to offset 0, but there is no next "
+                        f"container available; skipping.",
+                        "red",
+                    )
+                    continue
 
             if original_sz == 0 and compressed_sz == 0:
                 continue
@@ -1923,7 +1925,7 @@ def unpack_multi_containers(
             raw_error = None
             did_decompress = False
 
-            # PC compressed (flag==1): ref-driven, keep split-zlib detection
+            # PC compressed (flag==1)
             if compressed_sz > 0 and flag == 1:
                 try:
                     if compression_kind in ("zlib_split", "omega_split"):
