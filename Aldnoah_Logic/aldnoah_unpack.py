@@ -2020,7 +2020,7 @@ def unpack_multi_containers(
             entry_off_abs = start_from_offset + start
             append_taildata(
                 out_path,
-                idx_marker,
+                current_idx,
                 entry_off_abs,
                 1 if did_decompress else 0,
                 endian,
