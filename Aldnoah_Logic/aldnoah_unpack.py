@@ -1013,12 +1013,272 @@ def build_simple_block(chunks: list[bytes]) -> bytes:
     return bytes(rebuilt)
 
 
+def iter_layout_payload_ranges(blob: bytes, layout: dict) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
+    blob_len = len(blob)
+
+    if layout["kind"] == "multiblock":
+        for abs_off, sz in block_entry_offsets(layout["primary_block"]):
+            if sz > 0 and abs_off + sz <= blob_len:
+                ranges.append((abs_off, sz))
+        for block in layout["later_blocks"]:
+            for abs_off, sz in block_entry_offsets(block):
+                if sz > 0 and abs_off + sz <= blob_len:
+                    ranges.append((abs_off, sz))
+        return ranges
+
+    if layout["kind"] == "offsets":
+        unique_offsets = layout["unique_offsets"]
+        for idx, start in enumerate(unique_offsets):
+            end = unique_offsets[idx + 1] if idx + 1 < len(unique_offsets) else blob_len
+            if end > start and end <= blob_len:
+                ranges.append((start, end - start))
+        return ranges
+
+    if layout["kind"] == "sequential":
+        cur = int(layout["data_start"])
+        for sz in layout["sizes"]:
+            if sz <= 0:
+                continue
+            if cur + sz > blob_len:
+                break
+            ranges.append((cur, sz))
+            cur += sz
+        return ranges
+
+    for off, sz in layout["entries"]:
+        if sz > 0 and off + sz <= blob_len:
+            ranges.append((off, sz))
+    return ranges
+
+
+def estimate_layout_payload_end(blob: bytes, layout: dict) -> int:
+    payload_ranges = iter_layout_payload_ranges(blob, layout)
+    if not payload_ranges:
+        return len(blob)
+    return max(start + sz for start, sz in payload_ranges)
+
+
+def layout_expected_file_counts(layout: dict) -> tuple[int, ...]:
+    if layout["kind"] == "multiblock":
+        total_slots = len(block_entry_offsets(layout["primary_block"])) + sum(
+            len(block_entry_offsets(block)) for block in layout["later_blocks"]
+        )
+        return (total_slots,)
+    if layout["kind"] == "offsets":
+        return (len(layout["unique_offsets"]),)
+    if layout["kind"] == "sequential":
+        return (len(layout["sizes"]),)
+    return (len(layout["positive_indices"]), len(layout["entries"]))
+
+
+def get_single_nested_subcontainer_payload(blob: bytes, layout: dict):
+    payload_ranges = iter_layout_payload_ranges(blob, layout)
+    if len(payload_ranges) != 1:
+        return None
+
+    off, sz = payload_ranges[0]
+    payload = blob[off:off + sz]
+    if payload[:4] == b"KOVS":
+        return {"blob": payload, "kind": "kvs", "trailer": b""}
+    if looks_like_split_zlib_pairtable_wrapper(payload):
+        return None
+    nested_layout = read_universal_subcontainer_layout(payload)
+    if not nested_layout:
+        return None
+
+    payload_end = estimate_layout_payload_end(payload, nested_layout)
+    if payload_end <= 0 or payload_end > len(payload):
+        payload_end = len(payload)
+
+    return {
+        "blob": payload[:payload_end],
+        "kind": "subcontainer",
+        "layout": nested_layout,
+        "trailer": payload[payload_end:],
+    }
+
+
+def rebuild_subcontainer_raw_from_chunks(original_raw: bytes, layout: dict, chunks: list[bytes]) -> bytes:
+    if layout["kind"] == "multiblock":
+        total_slots = len(block_entry_offsets(layout["primary_block"])) + sum(
+            len(block_entry_offsets(block)) for block in layout["later_blocks"]
+        )
+        if len(chunks) != total_slots:
+            raise ValueError(
+                f"Subcontainer file count mismatch. Folder has {len(chunks)} file(s), "
+                f"but the original multi-block layout maps to {total_slots} payload slot(s)."
+            )
+
+        chunk_iter = iter(chunks)
+        primary_chunks = [next(chunk_iter) for _entry in block_entry_offsets(layout["primary_block"])]
+
+        later_chunk_groups = []
+        for block in layout["later_blocks"]:
+            later_chunk_groups.append([next(chunk_iter) for _entry in block_entry_offsets(block)])
+
+        rebuilt = bytearray(original_raw[:layout["primary_block_off"]])
+        if layout["primary_block"]["kind"] == "relpairtableblock":
+            primary_bytes = build_relative_pairtable_block(layout["primary_block"], primary_chunks)
+        else:
+            primary_bytes = build_relative_pair_block(layout["primary_block"], primary_chunks)
+        rebuilt.extend(primary_bytes)
+
+        later_offsets = []
+        for block, block_chunks in zip(layout["later_blocks"], later_chunk_groups):
+            block_start = align_up(len(rebuilt), 4)
+            original_start = int(block.get("start", block_start))
+            if original_start >= block_start:
+                block_start = original_start
+            if len(rebuilt) < block_start:
+                rebuilt.extend(b"\x00" * (block_start - len(rebuilt)))
+            later_offsets.append(block_start)
+            if block["kind"] == "rawblock":
+                rebuilt.extend(block.get("raw_bytes", b""))
+            elif block["kind"] == "simpleblock":
+                rebuilt.extend(build_simple_block(block_chunks))
+            elif block["kind"] == "relpairtableblock":
+                rebuilt.extend(build_relative_pairtable_block(block, block_chunks))
+            else:
+                rebuilt.extend(build_relative_pair_block(block, block_chunks))
+
+        struct.pack_into("<I", rebuilt, 0, int(layout["outer_count"]))
+        struct.pack_into("<I", rebuilt, 4, int(layout["primary_block_off"]))
+        anchor_new = later_offsets[0] if later_offsets else len(rebuilt)
+        for idx, delta in enumerate(layout.get("header_offset_deltas", [])):
+            struct.pack_into("<I", rebuilt, 8 + idx * 4, int(anchor_new - delta))
+        wrapper_trailer = layout.get("wrapper_trailer", b"")
+        if wrapper_trailer and not later_offsets:
+            rebuilt.extend(wrapper_trailer)
+        tail_field_off = layout.get("tail_field_off")
+        if tail_field_off is not None:
+            header_offsets = [
+                int.from_bytes(rebuilt[8 + idx * 4:12 + idx * 4], "little", signed=False)
+                for idx in range(int(layout["outer_count"]))
+            ]
+            last_header_offset = max(header_offsets) if header_offsets else anchor_new
+            tail_span = len(rebuilt) - last_header_offset
+            struct.pack_into("<I", rebuilt, tail_field_off, int(tail_span))
+
+        return bytes(rebuilt)
+
+    if layout["kind"] == "offsets":
+        unique_offsets = layout["unique_offsets"]
+        if len(chunks) != len(unique_offsets):
+            raise ValueError(
+                f"Subcontainer file count mismatch. Folder has {len(chunks)} file(s), "
+                f"but the original TOC maps to {len(unique_offsets)} unique payload slot(s)."
+            )
+
+        prefix_end = unique_offsets[0] if unique_offsets else layout["table_end"]
+        rebuilt_prefix = bytearray(original_raw[:prefix_end])
+        rebuilt_payload = bytearray()
+        new_unique_offsets = []
+
+        cursor = prefix_end
+        for chunk in chunks:
+            new_unique_offsets.append(cursor)
+            rebuilt_payload.extend(chunk)
+            cursor += len(chunk)
+
+        offset_map = {old_offset: new_offset for old_offset, new_offset in zip(unique_offsets, new_unique_offsets)}
+        struct.pack_into("<I", rebuilt_prefix, 0, layout["count"])
+        for idx, old_offset in enumerate(layout["offsets"]):
+            struct.pack_into("<I", rebuilt_prefix, 4 + idx * 4, offset_map.get(old_offset, old_offset))
+
+        return bytes(rebuilt_prefix) + bytes(rebuilt_payload)
+
+    if layout["kind"] == "sequential":
+        sizes = layout["sizes"]
+        if len(chunks) != len(sizes):
+            raise ValueError(
+                f"Subcontainer file count mismatch. Folder has {len(chunks)} file(s), "
+                f"but the original sequential TOC maps to {len(sizes)} slot(s)."
+            )
+
+        data_start = int(layout["data_start"])
+        pad_len = max(0, data_start - layout["table_end"])
+        rebuilt = bytearray()
+        rebuilt.extend(int(layout["count"]).to_bytes(4, "little", signed=False))
+        for chunk in chunks:
+            rebuilt.extend(int(len(chunk)).to_bytes(4, "little", signed=False))
+        if pad_len:
+            rebuilt.extend(b"\x00" * pad_len)
+        for chunk in chunks:
+            rebuilt.extend(chunk)
+        return bytes(rebuilt)
+
+    entries = layout["entries"]
+    positive_indices = layout["positive_indices"]
+    if len(chunks) not in (len(positive_indices), len(entries)):
+        raise ValueError(
+            f"Subcontainer file count mismatch. Folder has {len(chunks)} file(s), "
+            f"but the original pair-table TOC maps to {len(positive_indices)} populated slot(s) "
+            f"or {len(entries)} total slot(s)."
+        )
+
+    use_all_slots = len(chunks) == len(entries)
+    payload_by_slot = {}
+    slot_indices = list(range(len(entries))) if use_all_slots else list(positive_indices)
+    for slot_idx, chunk in zip(slot_indices, chunks):
+        payload_by_slot[slot_idx] = chunk
+
+    header_size = 4 + len(entries) * 8
+    gap_before = compute_positive_entry_gaps(entries, off_index=0, size_index=1)
+    offsets = []
+    sizes = []
+    previous_end_new: int | None = None
+    for idx, (_old_off, old_sz) in enumerate(entries):
+        chunk = payload_by_slot.get(idx)
+        if chunk is None:
+            chunk = b"" if old_sz > 0 else b""
+        sz = len(chunk)
+        sizes.append(sz)
+        if sz > 0:
+            off = gap_before.get(idx, header_size) if previous_end_new is None else previous_end_new + gap_before.get(idx, 0)
+            offsets.append(off)
+            previous_end_new = off + sz
+        else:
+            offsets.append(0)
+
+    rebuilt = bytearray()
+    rebuilt.extend(int(layout["count"]).to_bytes(4, "little", signed=False))
+    for off, sz in zip(offsets, sizes):
+        rebuilt.extend(int(off).to_bytes(4, "little", signed=False))
+        rebuilt.extend(int(sz).to_bytes(4, "little", signed=False))
+
+    if offsets:
+        first_positive = next((off for off, sz in zip(offsets, sizes) if sz > 0), 0)
+        cur = len(rebuilt)
+        if first_positive > cur:
+            rebuilt.extend(b"\x00" * (first_positive - cur))
+
+    for idx, chunk in sorted(payload_by_slot.items()):
+        if not chunk:
+            continue
+        target_off = offsets[idx]
+        cur = len(rebuilt)
+        if cur < target_off:
+            rebuilt.extend(b"\x00" * (target_off - cur))
+        rebuilt.extend(chunk)
+
+    return bytes(rebuilt)
+
+
 def try_unpack_subcontainer_blob(blob: bytes, out_dir: str) -> bool:
     if looks_like_split_zlib_pairtable_wrapper(blob):
         return False
     layout = read_universal_subcontainer_layout(blob)
     if not layout:
         return False
+
+    nested_payload = get_single_nested_subcontainer_payload(blob, layout)
+    if nested_payload:
+        os.makedirs(out_dir, exist_ok=True)
+        inner_blob = nested_payload["blob"]
+        if nested_payload["kind"] == "kvs":
+            return unpack_kvs_blob(inner_blob, out_dir)
+        return try_unpack_subcontainer_blob(inner_blob, out_dir)
 
     os.makedirs(out_dir, exist_ok=True)
     if layout["kind"] == "multiblock":
@@ -1195,196 +1455,30 @@ def rebuild_subcontainer_from_folder(folder_path: str, original_subcontainer_pat
 
     if not folder_files:
         raise ValueError("Selected subcontainer folder does not contain any files to rebuild.")
-    if layout["kind"] == "multiblock":
-        total_slots = len(block_entry_offsets(layout["primary_block"])) + sum(
-            len(block_entry_offsets(block)) for block in layout["later_blocks"]
-        )
-        if len(folder_files) != total_slots:
-            raise ValueError(
-                f"Subcontainer file count mismatch. Folder has {len(folder_files)} file(s), "
-                f"but the original multi-block layout maps to {total_slots} payload slot(s)."
+    folder_chunks = []
+    for file_path in folder_files:
+        with open(file_path, "rb") as handle:
+            folder_chunks.append(handle.read())
+
+    nested_payload = get_single_nested_subcontainer_payload(original_raw, layout)
+    if nested_payload and nested_payload["kind"] == "subcontainer":
+        inner_layout = nested_payload["layout"]
+        outer_counts = layout_expected_file_counts(layout)
+        inner_counts = layout_expected_file_counts(inner_layout)
+        if len(folder_chunks) in inner_counts and len(folder_chunks) not in outer_counts:
+            rebuilt_inner_raw = rebuild_subcontainer_raw_from_chunks(
+                nested_payload["blob"],
+                inner_layout,
+                folder_chunks,
             )
-
-        file_iter = iter(folder_files)
-        primary_chunks = []
-        for _entry in block_entry_offsets(layout["primary_block"]):
-            file_path = next(file_iter)
-            with open(file_path, "rb") as handle:
-                primary_chunks.append(handle.read())
-
-        later_chunk_groups = []
-        for block in layout["later_blocks"]:
-            block_chunks = []
-            for _entry in block_entry_offsets(block):
-                file_path = next(file_iter)
-                with open(file_path, "rb") as handle:
-                    block_chunks.append(handle.read())
-            later_chunk_groups.append(block_chunks)
-
-        rebuilt = bytearray(original_raw[:layout["primary_block_off"]])
-        if layout["primary_block"]["kind"] == "relpairtableblock":
-            primary_bytes = build_relative_pairtable_block(layout["primary_block"], primary_chunks)
+            wrapped_inner = rebuilt_inner_raw + nested_payload.get("trailer", b"")
+            rebuilt_raw = rebuild_subcontainer_raw_from_chunks(original_raw, layout, [wrapped_inner])
         else:
-            primary_bytes = build_relative_pair_block(layout["primary_block"], primary_chunks)
-        rebuilt.extend(primary_bytes)
-
-        later_offsets = []
-        for block, block_chunks in zip(layout["later_blocks"], later_chunk_groups):
-            block_start = align_up(len(rebuilt), 4)
-            original_start = int(block.get("start", block_start))
-            if original_start >= block_start:
-                block_start = original_start
-            if len(rebuilt) < block_start:
-                rebuilt.extend(b"\x00" * (block_start - len(rebuilt)))
-            later_offsets.append(block_start)
-            if block["kind"] == "rawblock":
-                rebuilt.extend(block.get("raw_bytes", b""))
-            elif block["kind"] == "simpleblock":
-                rebuilt.extend(build_simple_block(block_chunks))
-            elif block["kind"] == "relpairtableblock":
-                rebuilt.extend(build_relative_pairtable_block(block, block_chunks))
-            else:
-                rebuilt.extend(build_relative_pair_block(block, block_chunks))
-
-        struct.pack_into("<I", rebuilt, 0, int(layout["outer_count"]))
-        struct.pack_into("<I", rebuilt, 4, int(layout["primary_block_off"]))
-        anchor_new = later_offsets[0] if later_offsets else len(rebuilt)
-        for idx, delta in enumerate(layout.get("header_offset_deltas", [])):
-            struct.pack_into("<I", rebuilt, 8 + idx * 4, int(anchor_new - delta))
-        wrapper_trailer = layout.get("wrapper_trailer", b"")
-        if wrapper_trailer and not later_offsets:
-            rebuilt.extend(wrapper_trailer)
-        tail_field_off = layout.get("tail_field_off")
-        if tail_field_off is not None:
-            header_offsets = [
-                int.from_bytes(rebuilt[8 + idx * 4:12 + idx * 4], "little", signed=False)
-                for idx in range(int(layout["outer_count"]))
-            ]
-            last_header_offset = max(header_offsets) if header_offsets else anchor_new
-            tail_span = len(rebuilt) - last_header_offset
-            struct.pack_into("<I", rebuilt, tail_field_off, int(tail_span))
-
-        rebuilt_blob = bytes(rebuilt) + taildata_bytes
-    elif layout["kind"] == "offsets":
-        unique_offsets = layout["unique_offsets"]
-        if len(folder_files) != len(unique_offsets):
-            raise ValueError(
-                f"Subcontainer file count mismatch. Folder has {len(folder_files)} file(s), "
-                f"but the original TOC maps to {len(unique_offsets)} unique payload slot(s)."
-            )
-
-        prefix_end = unique_offsets[0] if unique_offsets else layout["table_end"]
-        rebuilt_prefix = bytearray(original_raw[:prefix_end])
-        rebuilt_payload = bytearray()
-        new_unique_offsets = []
-
-        cursor = prefix_end
-        for file_path in folder_files:
-            with open(file_path, "rb") as handle:
-                chunk = handle.read()
-            new_unique_offsets.append(cursor)
-            rebuilt_payload.extend(chunk)
-            cursor += len(chunk)
-
-        offset_map = {old_offset: new_offset for old_offset, new_offset in zip(unique_offsets, new_unique_offsets)}
-        struct.pack_into("<I", rebuilt_prefix, 0, layout["count"])
-        for idx, old_offset in enumerate(layout["offsets"]):
-            struct.pack_into("<I", rebuilt_prefix, 4 + idx * 4, offset_map.get(old_offset, old_offset))
-
-        rebuilt_blob = bytes(rebuilt_prefix) + bytes(rebuilt_payload) + taildata_bytes
-    elif layout["kind"] == "sequential":
-        sizes = layout["sizes"]
-        if len(folder_files) != len(sizes):
-            raise ValueError(
-                f"Subcontainer file count mismatch. Folder has {len(folder_files)} file(s), "
-                f"but the original sequential TOC maps to {len(sizes)} slot(s)."
-            )
-
-        data_start = int(layout["data_start"])
-        pad_len = max(0, data_start - layout["table_end"])
-        new_sizes = []
-        payload_parts = []
-        for file_path in folder_files:
-            with open(file_path, "rb") as handle:
-                chunk = handle.read()
-            payload_parts.append(chunk)
-            new_sizes.append(len(chunk))
-
-        rebuilt = bytearray()
-        rebuilt.extend(int(layout["count"]).to_bytes(4, "little", signed=False))
-        for sz in new_sizes:
-            rebuilt.extend(int(sz).to_bytes(4, "little", signed=False))
-        if pad_len:
-            rebuilt.extend(b"\x00" * pad_len)
-        for chunk in payload_parts:
-            rebuilt.extend(chunk)
-        rebuilt_blob = bytes(rebuilt) + taildata_bytes
+            rebuilt_raw = rebuild_subcontainer_raw_from_chunks(original_raw, layout, folder_chunks)
     else:
-        entries = layout["entries"]
-        positive_indices = layout["positive_indices"]
-        if len(folder_files) not in (len(positive_indices), len(entries)):
-            raise ValueError(
-                f"Subcontainer file count mismatch. Folder has {len(folder_files)} file(s), "
-                f"but the original pair-table TOC maps to {len(positive_indices)} populated slot(s) "
-                f"or {len(entries)} total slot(s)."
-            )
+        rebuilt_raw = rebuild_subcontainer_raw_from_chunks(original_raw, layout, folder_chunks)
 
-        use_all_slots = len(folder_files) == len(entries)
-        payload_by_slot = {}
-
-        if use_all_slots:
-            slot_indices = list(range(len(entries)))
-        else:
-            slot_indices = list(positive_indices)
-
-        for slot_idx, file_path in zip(slot_indices, folder_files):
-            with open(file_path, "rb") as handle:
-                payload_by_slot[slot_idx] = handle.read()
-
-        header_size = 4 + len(entries) * 8
-        gap_before = compute_positive_entry_gaps(entries, off_index=0, size_index=1)
-        offsets = []
-        sizes = []
-        previous_end_new: int | None = None
-        for idx, (_old_off, old_sz) in enumerate(entries):
-            chunk = payload_by_slot.get(idx)
-            if chunk is None:
-                if old_sz > 0:
-                    chunk = b""
-                else:
-                    chunk = b""
-            sz = len(chunk)
-            sizes.append(sz)
-            if sz > 0:
-                off = gap_before.get(idx, header_size) if previous_end_new is None else previous_end_new + gap_before.get(idx, 0)
-                offsets.append(off)
-                previous_end_new = off + sz
-            else:
-                offsets.append(0)
-
-        rebuilt = bytearray()
-        rebuilt.extend(int(layout["count"]).to_bytes(4, "little", signed=False))
-        for off, sz in zip(offsets, sizes):
-            rebuilt.extend(int(off).to_bytes(4, "little", signed=False))
-            rebuilt.extend(int(sz).to_bytes(4, "little", signed=False))
-
-        if offsets:
-            first_positive = next((off for off, sz in zip(offsets, sizes) if sz > 0), 0)
-            cur = len(rebuilt)
-            if first_positive > cur:
-                rebuilt.extend(b"\x00" * (first_positive - cur))
-
-        for idx, chunk in sorted(payload_by_slot.items()):
-            sz = len(chunk)
-            if sz <= 0:
-                continue
-            target_off = offsets[idx]
-            cur = len(rebuilt)
-            if cur < target_off:
-                rebuilt.extend(b"\x00" * (target_off - cur))
-            rebuilt.extend(chunk)
-
-        rebuilt_blob = bytes(rebuilt) + taildata_bytes
+    rebuilt_blob = rebuilt_raw + taildata_bytes
 
     if output_path is None:
         src_dir = os.path.dirname(original_subcontainer_path)
