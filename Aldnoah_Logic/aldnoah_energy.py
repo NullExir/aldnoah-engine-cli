@@ -1,12 +1,16 @@
 # Aldnoah_Logic/aldnoah_energy.py
 from __future__ import annotations
 
+import os
 import tkinter as tk
 from dataclasses import dataclass
 from tkinter import ttk
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
+
+from .aldnoah_infos import DW8XL_WEAPON_NAMES, section_1_names
 
 LILAC = "#C8A2C8"
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,84 @@ class GameSchema:
     start_from_offset: int = 0
     shift_bits: int = 0
     vars_to_shift: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BinaryRecordSectionSchema:
+    file_label: str
+    file_path: str
+    export_dir: str
+    file_name: str
+    offset: int
+    record_size: int
+    fields: Tuple[Tuple[str, int], ...]
+    section_title: str
+    section_subtitle: str
+    columns: int = 2
+    toggle_names: Tuple[str, ...] = ()
+    toggle_title: str = ""
+    toggle_subtitle: str = ""
+    toggle_columns: int = 4
+    hex_field_prefixes: Tuple[str, ...] = ("Unknown",)
+
+    @property
+    def export_path(self) -> str:
+        return os.path.join(self.export_dir, self.file_name)
+
+    @property
+    def mapped_bytes(self) -> int:
+        return sum(byte_width for _label, byte_width in self.fields) + len(self.toggle_names)
+
+
+@dataclass(frozen=True)
+class OfficerEditorSchema:
+    game_id: str
+    display_name: str
+    officer_count: int
+    primary_section: BinaryRecordSectionSchema
+    secondary_section: Optional[BinaryRecordSectionSchema] = None
+    officer_names: Tuple[str, ...] = ()
+    name_list_path: str = ""
+    placeholder_prefix: str = "Officer"
+    hero_star_seed: int = 887
+    hero_star_count: int = 46
+    constellation_star_seed: int = 941
+    constellation_star_count: int = 82
+    constellation_arms: int = 10
+
+
+@dataclass(frozen=True)
+class NpcEditorSchema:
+    game_id: str
+    display_name: str
+    npc_count: int
+    section: BinaryRecordSectionSchema
+    placeholder_prefix: str = "Unit"
+    name_field: str = "Name"
+    name_list_path: str = ""
+    voice_map_path: str = ""
+    model_map_path: str = ""
+    moveset_map_path: str = ""
+    hero_star_seed: int = 905
+    hero_star_count: int = 48
+    constellation_star_seed: int = 953
+    constellation_star_count: int = 90
+    constellation_arms: int = 18
+
+
+@dataclass(frozen=True)
+class WeaponEditorSchema:
+    game_id: str
+    display_name: str
+    weapon_count: int
+    section: BinaryRecordSectionSchema
+    weapon_names: Tuple[str, ...] = ()
+    placeholder_prefix: str = "Weapon Slot"
+    hero_star_seed: int = 921
+    hero_star_count: int = 50
+    constellation_star_seed: int = 983
+    constellation_star_count: int = 96
+    constellation_arms: int = 25
 
 
 GAME_SCHEMAS: Dict[str, GameSchema] = {
@@ -87,6 +169,582 @@ GAME_SCHEMAS: Dict[str, GameSchema] = {
         idx_files=("LINKDATA.IDX",),
         unpack_folder="WAS_Unpacked",
     ),
+}
+
+
+DW8XL_PLAYABLE_PRIMARY_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Gender", 2),
+    ("Attack", 2),
+    ("Max Attack", 2),
+    ("Defense", 2),
+    ("Max Defense", 2),
+    ("HP", 2),
+    ("Max HP", 2),
+    ("Unknown 1", 2),
+    ("Unknown 2", 2),
+    ("Unknown 3", 2),
+    ("Faction", 2),
+    ("Unknown 4", 2),
+    ("Unknown 5", 1),
+    ("Unknown 6", 1),
+    ("Dash", 1),
+    ("Dive", 1),
+    ("Shadow Sprint", 1),
+    ("Whirlwind", 1),
+    ("Unknown 7", 1),
+) + tuple((f"Unknown {index}", 2) for index in range(8, 26))
+
+DW8E_PLAYABLE_PRIMARY_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Gender", 2),
+    ("Attack", 2),
+    ("Max Attack", 2),
+    ("Defense", 2),
+    ("Max Defense", 2),
+    ("HP", 2),
+    ("Max HP", 2),
+    ("Unknown 1", 2),
+    ("Unknown 2", 2),
+    ("Unknown 3", 2),
+    ("Faction", 2),
+    ("Unknown 4", 2),
+    ("Unknown 5", 1),
+    ("Unknown 6", 1),
+    ("Dash", 1),
+    ("Dive", 1),
+    ("Shadow Sprint", 1),
+    ("Whirlwind", 1),
+    ("Unknown 7", 1),
+) + tuple((f"Unknown {index}", 2) for index in range(8, 26))
+
+DW8E_PLAYABLE_SECONDARY_FIELDS: Tuple[Tuple[str, int], ...] = tuple((f"Outfit Flag {index:03d}", 1) for index in range(1, 66))
+
+DW8XL_PLAYABLE_OUTFIT_FIELDS: Tuple[Tuple[str, int], ...] = (("Outfit Category", 1),) + tuple((f"Outfit {index:02d}", 1) for index in range(1, 49))
+
+WO3_PLAYABLE_PRIMARY_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name", 2),
+    ("Gender", 2),
+    ("Unknown ID 1", 2),
+    ("Unknown ID 2", 2),
+    ("Param 1", 2),
+    ("Life", 2),
+    ("Param 2", 2),
+    ("Musou", 2),
+    ("Param 3", 2),
+    ("Attack", 2),
+    ("Param 4", 2),
+    ("Defense", 2),
+    ("Speed 1?", 2),
+    ("Speed 2?", 2),
+    ("Jump Height", 2),
+    ("Faction", 2),
+    ("Param 7", 2),
+    ("Param 8", 2),
+    ("Unknown 1", 2),
+    ("Unknown 2", 2),
+) + tuple((f"Param {index}", 2) for index in range(9, 34)) + (
+    ("Attack Category", 2),
+    ("Team Ability 1", 2),
+    ("Team Ability 2", 2),
+) + tuple((f"Param {index}", 2) for index in range(34, 66))
+
+DW7XL_PLAYABLE_PRIMARY_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name ID", 2),
+    ("Gender", 2),
+    ("Unknown ID 1", 2),
+    ("Unknown ID 2", 2),
+    ("Max HP", 2),
+    ("HP", 2),
+    ("Max Musou?", 2),
+    ("Musou?", 2),
+    ("Max Attack", 2),
+    ("Attack", 2),
+    ("Max Defense", 2),
+    ("Defense", 2),
+    ("Power", 2),
+    ("Speed", 2),
+) + tuple((f"Unknown {index}", 2) for index in range(1, 46)) + (
+    ("Unknown 46", 1),
+    ("Unknown 47", 1),
+) + tuple((f"Unknown {index}", 2) for index in range(48, 52)) + tuple((f"Unknown {index}", 1) for index in range(52, 72))
+
+DW7XL_NPC_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name ID", 2),
+    ("Unknown 1", 2),
+    ("Voice ID", 2),
+    ("Model ID", 2),
+    ("Unknown 2", 1),
+    ("Unknown 3", 1),
+    ("Unknown 4", 1),
+    ("Unknown 5", 1),
+    ("Unknown 6", 1),
+    ("Unknown 7", 1),
+    ("Weapon", 2),
+    ("Unknown 8", 2),
+) + tuple((f"Param {index}", 2) for index in range(1, 14)) + (
+    ("Unknown 9", 1),
+    ("Unknown 10", 1),
+    ("Unknown 11", 1),
+    ("Unknown 12", 1),
+    ("Unknown 13", 1),
+    ("Unknown 14", 1),
+)
+
+DW8XL_NPC_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name ID", 2),
+    ("Unknown", 2),
+    ("Voice ID", 2),
+    ("Model ID", 2),
+    ("Unknown 1", 1),
+    ("Unknown 2", 1),
+    ("Unknown 3", 1),
+    ("Unknown 4", 1),
+    ("Unknown 5", 1),
+    ("Unknown 6", 1),
+    ("Unknown 7", 2),
+    ("Unknown 8", 2),
+    ("Weapon", 2),
+    ("Unknown 9", 2),
+    ("Unknown 10", 2),
+    ("Unknown 11", 2),
+    ("Unknown 12", 2),
+    ("Jump Height", 2),
+    ("Speed", 2),
+    ("Unknown 13", 2),
+    ("Unknown 14", 2),
+    ("Unknown 15", 1),
+    ("Unknown 16", 1),
+    ("Set Animal", 1),
+    ("Unknown 17", 1),
+    ("Faction", 1),
+    ("Unknown 18", 1),
+    ("Unknown 19", 2),
+    ("Unknown 20", 1),
+    ("Unknown 21", 2),
+)
+
+DW8E_NPC_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name ID", 2),
+    ("Unknown 1", 2),
+    ("Voice ID", 2),
+    ("Model ID", 2),
+    ("Unknown 2", 1),
+    ("Unknown 3", 1),
+    ("Unknown 4", 1),
+    ("Unknown 5", 1),
+    ("Unknown 6", 1),
+    ("Unknown 7", 1),
+    ("Unknown 8", 2),
+    ("Unknown 9", 2),
+) + tuple((f"Param {index}", 2) for index in range(1, 17)) + (
+    ("Unknown 10", 2),
+) + tuple((f"Param {index}", 1) for index in range(17, 25)) + (
+    ("AI Level?", 2),
+) + (
+    ("Param 25", 1),
+    ("Param 26", 1),
+    ("Param 27", 2),
+) + tuple((f"Param {index}", 1) for index in range(28, 54))
+
+WO3_NPC_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Name", 2),
+    ("Unknown 1", 1),
+    ("Unknown 2", 1),
+    ("Voice ID", 2),
+    ("Model ID", 2),
+    ("Moveset", 2),
+    ("Unknown 6", 1),
+    ("Unknown 7", 1),
+    ("Unknown 8", 1),
+    ("Unknown 9", 1),
+    ("Life", 2),
+    ("Unknown 10", 1),
+    ("Unknown 11", 1),
+    ("Unknown 12", 1),
+    ("Unknown 13", 1),
+    ("Unknown 14", 1),
+    ("Unknown 15", 1),
+    ("Param 1", 2),
+    ("Param 2", 2),
+    ("Jump", 2),
+    ("Speed", 2),
+    ("Unknown 16", 1),
+    ("Unknown 17", 1),
+    ("AI Level", 2),
+    ("AI Related ?", 1),
+    ("AI Type", 1),
+    ("Unknown 18", 1),
+    ("Weapon ID", 2),
+    ("Unknown 19", 1),
+)
+
+DW8XL_WEAPON_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Unknown 1", 2),
+    ("Level", 1),
+    ("Unknown 2", 1),
+    ("Attack", 1),
+    ("Unknown 3", 1),
+    ("Cost", 4),
+    ("Unknown 4", 2),
+    ("Unknown 5", 2),
+    ("Element 1", 1),
+    ("Element 1 Level", 1),
+    ("Element 2", 1),
+    ("Element 2 Level", 1),
+    ("Element 3", 1),
+    ("Element 3 Level", 1),
+    ("Element 4", 1),
+    ("Element 4 Level", 1),
+    ("Element 5", 1),
+    ("Element 5 Level", 1),
+    ("Element 6", 1),
+    ("Element 6 Level", 1),
+    ("Unknown 6", 1),
+    ("Unknown 7", 1),
+    ("Unknown 8", 1),
+    ("Unknown 9", 1),
+    ("Unknown 10", 1),
+    ("Unknown 11", 1),
+    ("Unknown 12", 2),
+    ("Unknown 13", 1),
+)
+
+WO3_WEAPON_FIELDS: Tuple[Tuple[str, int], ...] = (
+    ("Unknown 1", 1),
+    ("Unknown 2", 1),
+    ("Unknown 3", 1),
+    ("Star Rank", 1),
+    ("Attack", 2),
+    ("Cost", 2),
+    ("Unknown 4", 1),
+    ("Unknown 5", 1),
+    ("Weapon Image", 2),
+    ("Unknown 6", 1),
+    ("Unknown 7", 1),
+    ("Unknown 8", 1),
+    ("Unknown 9", 1),
+    ("Unknown 10", 1),
+    ("Unknown 11", 1),
+)
+
+DW7XL_PLAYABLES = OfficerEditorSchema(
+    game_id="DW7XL",
+    display_name="Dynasty Warriors 7 XL",
+    officer_count=92,
+    officer_names=(),
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "dw7xl_doc", "dw7xl_names.txt"),
+    primary_section=BinaryRecordSectionSchema(
+        file_label="001.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW7XL_Unpacked", "Pack_01", "entry_00000", "001.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW7XL_Officer_Edits", "Pack_01", "entry_00000"),
+        file_name="001.xl",
+        offset=0x64,
+        record_size=148,
+        fields=DW7XL_PLAYABLE_PRIMARY_FIELDS,
+        section_title="001.xl Core Data",
+        section_subtitle="Mapped playable officer fields from the DW7XL officer blocks.",
+        columns=2,
+        hex_field_prefixes=("Unknown",),
+    ),
+    hero_star_seed=881,
+    hero_star_count=44,
+    constellation_star_seed=937,
+    constellation_star_count=80,
+    constellation_arms=10,
+)
+
+DW8XL_PLAYABLES = OfficerEditorSchema(
+    game_id="DW8XL",
+    display_name="Dynasty Warriors 8 XL",
+    officer_count=100,
+    officer_names=tuple(section_1_names[:100]),
+    primary_section=BinaryRecordSectionSchema(
+        file_label="001.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8XL_Unpacked", "Pack_00", "entry_00000", "001.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8XL_Officer_Edits", "Pack_00", "entry_00000"),
+        file_name="001.xl",
+        offset=0x9C,
+        record_size=167,
+        fields=DW8XL_PLAYABLE_PRIMARY_FIELDS,
+        section_title="001.xl Core Data",
+        section_subtitle="Mapped playable-officer fields from the main officer block.",
+        toggle_names=tuple(f"Flag {index:03d}" for index in range(1, 101)),
+        toggle_title="001.xl Flags 1-100",
+        toggle_subtitle="Untoggled writes 00 and toggled writes 01.",
+        toggle_columns=5,
+    ),
+    secondary_section=BinaryRecordSectionSchema(
+        file_label="002.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8XL_Unpacked", "Pack_00", "entry_00000", "002.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8XL_Officer_Edits", "Pack_00", "entry_00000"),
+        file_name="002.xl",
+        offset=0x44,
+        record_size=49,
+        fields=DW8XL_PLAYABLE_OUTFIT_FIELDS,
+        section_title="002.xl Outfit Data",
+        section_subtitle="Outfit Category plus all 48 outfit bytes.",
+        columns=4,
+        hex_field_prefixes=(),
+    ),
+    hero_star_seed=887,
+    hero_star_count=46,
+    constellation_star_seed=941,
+    constellation_star_count=82,
+    constellation_arms=10,
+)
+
+DW8E_PLAYABLES = OfficerEditorSchema(
+    game_id="DW8E",
+    display_name="Dynasty Warriors 8 Empires",
+    officer_count=100,
+    officer_names=(),
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "dw8e_doc", "dw8e_unit_names.txt"),
+    primary_section=BinaryRecordSectionSchema(
+        file_label="001.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8E_Unpacked", "Pack_00", "entry_00000", "001.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8E_Officer_Edits", "Pack_00", "entry_00000"),
+        file_name="001.xl",
+        offset=0x9C,
+        record_size=167,
+        fields=DW8E_PLAYABLE_PRIMARY_FIELDS,
+        section_title="001.xl Core Data",
+        section_subtitle="Mapped playable-officer fields from the DW8E main officer block.",
+        toggle_names=tuple(f"Flag {index:03d}" for index in range(1, 101)),
+        toggle_title="001.xl Flags 1-100",
+        toggle_subtitle="Untoggled writes 00 and toggled writes 01.",
+        toggle_columns=5,
+        hex_field_prefixes=("Unknown",),
+    ),
+    secondary_section=BinaryRecordSectionSchema(
+        file_label="002.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8E_Unpacked", "Pack_00", "entry_00000", "002.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8E_Officer_Edits", "Pack_00", "entry_00000"),
+        file_name="002.xl",
+        offset=0x54,
+        record_size=65,
+        fields=DW8E_PLAYABLE_SECONDARY_FIELDS,
+        section_title="002.xl Outfit Flags",
+        section_subtitle="All 65 outfit-flag bytes from the DW8E secondary officer block.",
+        columns=5,
+        hex_field_prefixes=("Outfit Flag",),
+    ),
+    hero_star_seed=889,
+    hero_star_count=46,
+    constellation_star_seed=943,
+    constellation_star_count=84,
+    constellation_arms=10,
+)
+
+WO3_PLAYABLES = OfficerEditorSchema(
+    game_id="WO3",
+    display_name="Warriors Orochi 3",
+    officer_count=150,
+    officer_names=(),
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "wo3_doc", "wo3_names.txt"),
+    primary_section=BinaryRecordSectionSchema(
+        file_label="002.XL",
+        file_path=os.path.join(PROJECT_ROOT, "WO3_Unpacked", "Pack_00", "entry_00032", "002.XL"),
+        export_dir=os.path.join(PROJECT_ROOT, "WO3_Officer_Edits", "Pack_00", "entry_00032"),
+        file_name="002.XL",
+        offset=0x60,
+        record_size=160,
+        fields=WO3_PLAYABLE_PRIMARY_FIELDS,
+        section_title="002.XL Core Data",
+        section_subtitle="Mapped playable officer fields from the WO3 officer blocks.",
+        columns=2,
+        hex_field_prefixes=("Unknown", "Param"),
+    ),
+    hero_star_seed=893,
+    hero_star_count=46,
+    constellation_star_seed=947,
+    constellation_star_count=86,
+    constellation_arms=12,
+)
+
+DW7XL_NPC = NpcEditorSchema(
+    game_id="DW7XL",
+    display_name="Dynasty Warriors 7 XL",
+    npc_count=1098,
+    section=BinaryRecordSectionSchema(
+        file_label="000.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW7XL_Unpacked", "Pack_01", "entry_00000", "000.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW7XL_Unit_Edits", "Pack_01", "entry_00000"),
+        file_name="000.xl",
+        offset=0x2F,
+        record_size=50,
+        fields=DW7XL_NPC_FIELDS,
+        section_title="000.xl Core Data",
+        section_subtitle="Mapped DW7XL fields from the unit blocks.",
+        columns=2,
+        hex_field_prefixes=("Unknown", "Param"),
+    ),
+    placeholder_prefix="Unit",
+    name_field="Name ID",
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "dw7xl_doc", "dw7xl_names.txt"),
+    hero_star_seed=901,
+    hero_star_count=46,
+    constellation_star_seed=949,
+    constellation_star_count=90,
+    constellation_arms=18,
+)
+
+DW8XL_NPC = NpcEditorSchema(
+    game_id="DW8XL",
+    display_name="Dynasty Warriors 8 XL",
+    npc_count=1160,
+    section=BinaryRecordSectionSchema(
+        file_label="000.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8XL_Unpacked", "Pack_00", "entry_00000", "000.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8XL_Unit_Edits", "Pack_00", "entry_00000"),
+        file_name="000.xl",
+        offset=0x50,
+        record_size=79,
+        fields=DW8XL_NPC_FIELDS,
+        section_title="000.xl Core Data",
+        section_subtitle="Mapped DW8XL fields from the unit blocks.",
+        columns=2,
+        toggle_names=tuple(f"Flag {index:02d}" for index in range(1, 33)),
+        toggle_title="000.xl Flags 1-32",
+        toggle_subtitle="Untoggled writes 00 and toggled writes 01.",
+        toggle_columns=4,
+        hex_field_prefixes=("Unknown",),
+    ),
+    placeholder_prefix="Unit",
+    name_field="Name ID",
+    hero_star_seed=905,
+    hero_star_count=48,
+    constellation_star_seed=953,
+    constellation_star_count=90,
+    constellation_arms=20,
+)
+
+DW8E_NPC = NpcEditorSchema(
+    game_id="DW8E",
+    display_name="Dynasty Warriors 8 Empires",
+    npc_count=2360,
+    section=BinaryRecordSectionSchema(
+        file_label="000.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8E_Unpacked", "Pack_00", "entry_00000", "000.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8E_Unit_Edits", "Pack_00", "entry_00000"),
+        file_name="000.xl",
+        offset=0x58,
+        record_size=92,
+        fields=DW8E_NPC_FIELDS,
+        section_title="000.xl Core Data",
+        section_subtitle="Mapped DW8E fields from the shared unit block.",
+        columns=2,
+        hex_field_prefixes=("Unknown", "Param"),
+    ),
+    placeholder_prefix="Unit",
+    name_field="Name ID",
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "dw8e_doc", "dw8e_unit_names.txt"),
+    hero_star_seed=907,
+    hero_star_count=50,
+    constellation_star_seed=955,
+    constellation_star_count=92,
+    constellation_arms=24,
+)
+
+WO3_NPC = NpcEditorSchema(
+    game_id="WO3",
+    display_name="Warriors Orochi 3",
+    npc_count=2206,
+    section=BinaryRecordSectionSchema(
+        file_label="000.XL",
+        file_path=os.path.join(PROJECT_ROOT, "WO3_Unpacked", "Pack_00", "entry_00032", "000.XL"),
+        export_dir=os.path.join(PROJECT_ROOT, "WO3_Unit_Edits", "Pack_00", "entry_00032"),
+        file_name="000.XL",
+        offset=0x26,
+        record_size=40,
+        fields=WO3_NPC_FIELDS,
+        section_title="000.XL Core Data",
+        section_subtitle="Mapped WO3 unit / NPC fields from the shared unit block.",
+        columns=2,
+        hex_field_prefixes=("Unknown", "Param"),
+    ),
+    placeholder_prefix="Unit",
+    name_field="Name",
+    name_list_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "wo3_doc", "wo3_names.txt"),
+    voice_map_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "wo3_doc", "WO3DE_Voices.txt"),
+    model_map_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "wo3_doc", "WO3DE_Models.txt"),
+    moveset_map_path=os.path.join(PROJECT_ROOT, "Aldnoah_Logic", "wo3_doc", "WO3DE_Moveset.txt"),
+    hero_star_seed=909,
+    hero_star_count=52,
+    constellation_star_seed=957,
+    constellation_star_count=94,
+    constellation_arms=28,
+)
+
+DW8XL_WEAPONS = WeaponEditorSchema(
+    game_id="DW8XL",
+    display_name="Dynasty Warriors 8 XL",
+    weapon_count=2000,
+    section=BinaryRecordSectionSchema(
+        file_label="004.xl",
+        file_path=os.path.join(PROJECT_ROOT, "DW8XL_Unpacked", "Pack_00", "entry_00000", "004.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "DW8XL_Weapon_Edits", "Pack_00", "entry_00000"),
+        file_name="004.xl",
+        offset=0x30,
+        record_size=43,
+        fields=DW8XL_WEAPON_FIELDS,
+        section_title="004.xl Core Data",
+        section_subtitle="Mapped weapon field data.",
+        columns=2,
+        toggle_names=tuple(f"Flag {index:02d}" for index in range(1, 9)),
+        toggle_title="004.xl Flags 1-8",
+        toggle_subtitle="Untoggled writes 00 and toggled writes 01.",
+        toggle_columns=4,
+        hex_field_prefixes=("Unknown",),
+    ),
+    weapon_names=tuple(DW8XL_WEAPON_NAMES.get(index, "") for index in range(2000)),
+    hero_star_seed=921,
+    hero_star_count=50,
+    constellation_star_seed=983,
+    constellation_star_count=96,
+    constellation_arms=25,
+)
+
+WO3_WEAPONS = WeaponEditorSchema(
+    game_id="WO3",
+    display_name="Warriors Orochi 3",
+    weapon_count=1400,
+    section=BinaryRecordSectionSchema(
+        file_label="003.xl",
+        file_path=os.path.join(PROJECT_ROOT, "WO3_Unpacked", "Pack_00", "entry_00032", "003.xl"),
+        export_dir=os.path.join(PROJECT_ROOT, "WO3_Weapon_Edits", "Pack_00", "entry_00032"),
+        file_name="003.xl",
+        offset=0x1A,
+        record_size=18,
+        fields=WO3_WEAPON_FIELDS,
+        section_title="003.xl Core Data",
+        section_subtitle="Mapped WO3 weapon field data.",
+        columns=2,
+        hex_field_prefixes=("Unknown",),
+    ),
+    weapon_names=(),
+    hero_star_seed=925,
+    hero_star_count=48,
+    constellation_star_seed=989,
+    constellation_star_count=94,
+    constellation_arms=22,
+)
+
+OFFICER_EDITOR_SCHEMAS: Dict[str, OfficerEditorSchema] = {
+    "DW7XL": DW7XL_PLAYABLES,
+    "DW8XL": DW8XL_PLAYABLES,
+    "DW8E": DW8E_PLAYABLES,
+    "WO3": WO3_PLAYABLES,
+}
+
+NPC_EDITOR_SCHEMAS: Dict[str, NpcEditorSchema] = {
+    "DW7XL": DW7XL_NPC,
+    "DW8XL": DW8XL_NPC,
+    "DW8E": DW8E_NPC,
+    "WO3": WO3_NPC,
+}
+
+WEAPON_EDITOR_SCHEMAS: Dict[str, WeaponEditorSchema] = {
+    "DW8XL": DW8XL_WEAPONS,
+    "WO3": WO3_WEAPONS,
 }
 
 
@@ -191,6 +849,9 @@ EXT4 = {
     b"MDLK": ".MDLK",
     b"ipu2": ".ipu2",
     b"MESC": ".MESC",
+    b"OFNI": ".INFO",
+    b"_COK": ".KOC"
+    
 }
 
 EXT3 = {
@@ -209,6 +870,27 @@ def get_game_schema(game_id: str) -> GameSchema:
         return GAME_SCHEMAS[game_id]
     except KeyError as exc:
         raise KeyError(f"Unknown Aldnoah game schema: {game_id}") from exc
+
+
+def get_officer_editor_schema(game_id: str) -> OfficerEditorSchema:
+    try:
+        return OFFICER_EDITOR_SCHEMAS[game_id]
+    except KeyError as exc:
+        raise KeyError(f"Unknown officer editor schema for Aldnoah game: {game_id}") from exc
+
+
+def get_npc_editor_schema(game_id: str) -> NpcEditorSchema:
+    try:
+        return NPC_EDITOR_SCHEMAS[game_id]
+    except KeyError as exc:
+        raise KeyError(f"Unknown NPC editor schema for Aldnoah game: {game_id}") from exc
+
+
+def get_weapon_editor_schema(game_id: str) -> WeaponEditorSchema:
+    try:
+        return WEAPON_EDITOR_SCHEMAS[game_id]
+    except KeyError as exc:
+        raise KeyError(f"Unknown weapon editor schema for Aldnoah game: {game_id}") from exc
 
 
 def schema_to_ref_dict(schema: GameSchema) -> dict:
