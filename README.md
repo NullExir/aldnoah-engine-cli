@@ -1,39 +1,46 @@
-# AE 2.02 Release Info
+# Upcoming AE 2.02
 
-Aldnoah Engine 2.02 will be the next big release that includes Editors/Modding Software such as Stage Editors, Unit Data Editors, String Editors, etc. 2.02 isn't ready to release yet but here are example images of the upcoming update:
+2.02 will have major changes such as 30+ editors for the games AE supports, new modding tools, support for other tools i'm building such as Marylcian Editor (G1M modding tool, similar to Skyrim's bodyslide but works on all g1ms not just characters such as items, buildings, etc), Barouhcruz Editor (handles animation files like G1A/G2A), Saazbaum Editor (handles motion/ATK data), etc editors. I'm also working on a shader tool which is called Rayregalia Editor. If it's not clear, they're Aldnoah Zero inspired for the titles.
 
-![](https://files.catbox.moe/72q784.PNG)
-![](https://files.catbox.moe/ue5jfa.PNG)
-![](https://files.catbox.moe/y1babz.PNG)
-![](https://files.catbox.moe/74e0jd.PNG)
-![](https://files.catbox.moe/02oer3.PNG)
-![](https://files.catbox.moe/91hqq5.PNG)
-![](https://files.catbox.moe/mcm753.PNG)
+2.02 will also bring huge changes to mod creation and the GUI of the constellation mod manager. For example, 2.02 now supports creating custom mod installers (.Aldnoah files, a custom mod installer format I designed) to allow users to have flexibility in choosing what to install in mods while the GUI for constellation mod manager has been upgraded (stars changing based on their state, mods that collide connected with a red web to visually show mod collision, etc).
 
-# Changes in 2.0
+2.02 will make modding KT games significantly easier, AE will be the foundation for modding KT games it supports. Later I may switch from writing AE only in Python to using Dart code as well for some heavy logic, just depends but either way AE will still only requires Pillow and Python as requirements.
 
-The Mod Manager is now a constellation mod manager, I'm going all in on designing a unique one of a kind mod manager. Mods created for games Aldnoah Engine supports will have genres assigned to mod packages. When the mod manager runs, it reads the metadata of mods and populates the Constellation board, placing each mod into the sky it belongs to. Instead of browsing mods through a normal list, users navigate a star map where each mod appears as its own selectable star within a genre based constellation. Clicking a star summons that mod’s metadata including author, version, description, build mode, and enable state. Search and sky filters allow the board to be narrowed without breaking the Constellation theme. As mod counts grow, constellations can split into additional formations to keep the layout readable and scalable. You can also move around the Constellation board, zoom in/out, etc. 
+# Sneak Peaks of 2.02
 
-Preview images and Theme audio support has been added to Mod Creator. Now when Mod Manager reads newly created mods that use the Aldnoah v3 format (custom mod formats I designed), preview images as well as theme audio will play. A mute toggle is included to ensure users aren't forced to listen to audio when selecting a mod.
+<img width="1913" height="1036" alt="a6" src="https://github.com/user-attachments/assets/2932a2e3-e27b-473d-b164-9e533d7b4730" />
 
-Toukiden Kiwami is added as a supported game.
+<img width="1911" height="1036" alt="a7" src="https://github.com/user-attachments/assets/bf7c734b-348a-4236-ad6b-0cc0449b1528" />
 
-The old Config/.ref format has been removed, AE 2.0 now uses schemas.
+<img width="1915" height="1030" alt="a9" src="https://github.com/user-attachments/assets/a4cc1809-a681-4385-b8e6-12d318ad0c22" />
 
-g1pack1/g1pack2 has been removed, now AE supports the signatureless subcontainers the games use instead of creating custom extensions to define the various formats.
+<img width="1915" height="1036" alt="a13" src="https://github.com/user-attachments/assets/dda18339-95ce-4338-8e79-f9d460e89f06" />
 
-# Aldnoah Engine Info
-Aldnoah Engine is a PC-only modding toolkit for Koei Tecmo games that store assets in containers and IDX pairs. AE is meant to be the foundation, establishing the modding ecosystem for games it supports. It ships with a Tkinter GUI that lets you unpack/decompress game files with taildata, repack subcontainers, and launch a built-in Mod Creator and Mod Manager. When you unpack, Aldnoah Engine appends a tiny 6 byte taildata guide to each extracted file which is a 1 byte idx_marker, 4 bytes idx_entry_offset, and a 1 byte comp_marker. The Mod Manager uses that taildata to know exactly which IDX entry to patch and which container to append to, then it can also restore/disable mods safely later.
+<img width="1917" height="1031" alt="a10" src="https://github.com/user-attachments/assets/6aab5ef3-45fd-4a75-b8d7-3f2d68d20e14" />
 
-Modded files do not have to be the same size as the original, Aldnoah Engine supports dynamic file sizes so if your mod is larger/smaller than the original file/files that's not an issue. Another thing, the Mod Manager can apply mods without needing to recompress the files. The games can load decompressed versions of compressed assets.
+<img width="1920" height="1036" alt="a11" src="https://github.com/user-attachments/assets/21f77390-da79-441a-8034-79208b3d0e44" />
 
-<img width="1480" height="969" alt="AE2" src="https://github.com/user-attachments/assets/3261a779-8e98-422e-9e81-3875ea42d32c" />
+<img width="1911" height="1038" alt="a12" src="https://github.com/user-attachments/assets/d414fdba-7cc0-4dcf-af5e-6a25363de3ff" />
+
+<img width="1916" height="1043" alt="a1" src="https://github.com/user-attachments/assets/b9db9e90-1f8c-486a-9ae1-c423ff9a7821" />
+
+<img width="1916" height="1035" alt="a2" src="https://github.com/user-attachments/assets/55457b61-dac3-462d-bc0e-c0acf279d755" />
+
+<img width="1914" height="1042" alt="a3" src="https://github.com/user-attachments/assets/540314fe-9989-4256-ba48-ebbfc26ee789" />
+
+<img width="1918" height="1037" alt="a4" src="https://github.com/user-attachments/assets/63cca846-c434-4e7a-8b06-bd0f96a85bc9" />
+
+<img width="1475" height="1025" alt="ae2" src="https://github.com/user-attachments/assets/b46db0a3-0cd8-41f9-807a-562359d31143" />
+
+<img width="1222" height="1022" alt="ae3" src="https://github.com/user-attachments/assets/fcfba97e-726e-4d9e-8b10-7c874dff24c0" />
+
+<img width="1286" height="1000" alt="ae4" src="https://github.com/user-attachments/assets/ad4a6c35-533b-4f10-8a88-17d13e9991a4" />
 
 # What is needed
 
 Python 3 installed, also Pillow which is a Python Imaging Library. To install Pillow, open a command prompt and type `pip install pillow`
 
-If you want to make audio mods (replacing/adding new audio such as voiced audio, sounds, music, etc) you will need Harklight which is in my Kybernes Tools repository https://gitlab.com/PythWare/kybernes-tools
+If you want to make audio mods (replacing/adding new audio such as voiced audio, sounds, music, etc) you will need Harklight which is in my Kybernes Tools repository https://github.com/PythWare/Kybernes-Tools
 
 Noesis and specifically Joschuka's noesis files (https://github.com/Joschuka/Project-G1M) are needed if you want to view/convert G1M/G1T files. It's important to know the G1M/G1T formats have changed over the years across games so porting G1M/G1T files from other Koei Tecmo games may require some additional legwork. eArmada8 made a G1M tool for gust games that also works for other Koei Tecmo games so you may want to view it as well https://github.com/eArmada8/gust_stuff.
 
@@ -42,6 +49,23 @@ G1T Krieger (my tool for modding G1T files as well as converting them) will be r
 # How to use Aldnoah Engine
 
 Launch the GUI via main.pyw. You can double click it or run through cmd but i'd just double click the file. I highly recommend backing up your game files before using Aldnoah Engine.
+
+# AE 2.015 Release Info
+
+Aldnoah Engine 2.015 is released, it's a massive overhaul not just for the GUI but also the code for unpacking and other various things. Included are innovative features that only Aldnoah Engine has as of March 18 2026, the Constellation Mod Manager (the first of its kind, a truly unique mod manager unlike any other). Make sure to read the readme, it contains guides and info on how to use.
+
+# Changes in 2.015
+
+MANY subcontainers get deep unpacking, which nows leads to more files being unpacked. The repack process for subcontainers is the same as before you just select the subcontainer folder to rebuild and then the source subcontainer itself (i.e., entry_00000 folder and entry_00000.bin), you don't need to select the subfolders for the smaller subcontainers that get unpacked from the subcontainer.
+
+Since some subcontainers have smaller subcontainers within them, AE will unpack those smaller subcontainers into the folder that belongs to the main subcontainer. So the subcontainer rebuilding as explained above is the same as before, merely more files get unpacked now.
+
+# Aldnoah Engine Info
+Aldnoah Engine is a PC-only modding toolkit for Koei Tecmo games that store assets in containers and IDX pairs. AE is meant to be the foundation, establishing the modding ecosystem for games it supports. It ships with a Tkinter GUI that lets you unpack/decompress game files with taildata, repack subcontainers, and launch a built-in Mod Creator and Mod Manager. When you unpack, Aldnoah Engine appends a tiny 6 byte taildata guide to each extracted file which is a 1 byte idx_marker, 4 bytes idx_entry_offset, and a 1 byte comp_marker. The Mod Manager uses that taildata to know exactly which IDX entry to patch and which container to append to, then it can also restore/disable mods safely later.
+
+Modded files do not have to be the same size as the original, Aldnoah Engine supports dynamic file sizes so if your mod is larger/smaller than the original file/files that's not an issue. Another thing, the Mod Manager can apply mods without needing to recompress the files. The games can load decompressed versions of compressed assets.
+
+<img width="1475" height="948" alt="ae1" src="https://github.com/user-attachments/assets/5cae2e98-d41e-418d-8c8d-5f636ddbd402" />
 
 # Supported games (currently only PC games)
 
@@ -56,6 +80,8 @@ Append mods/files to the end of containers and updating IDX entries to tell the 
 Detect and handle split-zlib streams (when Omega Force compresses chunks of sections across a file rather than compressing all of a single file's data as 1 blob) via structure checks.
 
 Repack subcontainers from a folder. If the folder contains .kvs chunks then it builds a KVS container otherwise it builds a signatureless subcontainer. It can also pull taildata from a chosen base file and append it to the output for mod manager compatibility.
+
+Eventually built in Editors for modding files, over 30+ editors tbh.
 
 # Types of mods that can be made
 
@@ -104,9 +130,9 @@ The Update KVS Metadata button only supports Warriors Orochi 3 for now, i'll try
 
 It's essential that subfolders (named after the file it belongs to) for repacking don't have extra files stored within the folder selected for repacking (i.e., let's say entry_00000 folder has 100 files, don't have more than 100 files in there when you click subcontainer repacking, only keep the 100 files you want repacked in this example whether it's the original 100 or the originals mixed with files you modded/replaced). It's also important that you don't delete empty files generated during unpacking/repacking, those empty files are used for indexing when repacking files.
 
-# Games that support full KVS Audio replacing/adding as of version 2.0
+# Games that support full KVS Audio replacing/adding as of version 2.015
 
-Warriors Orochi 3. You could literally dub the entire game with English audio or other languages, or just replace audio files if your goal isn't dubbing. Orochi 3 has full support as of version 2.0. Other games will be supported for audio modding in version 2.1
+Warriors Orochi 3. You could literally dub the entire game with English audio or other languages, or just replace audio files if your goal isn't dubbing. Orochi 3 has full support as of version 2.015. Other games will be supported for audio modding in later versions.
 
 # Things to keep in mind
 
@@ -116,7 +142,7 @@ Depending on the game the unpacking may take a few minutes. If the status bar se
 
 You may see a comp_log.txt file. It'll probably have some lines saying things like "zlib decompress failed at IDX entry 5903 (BIN=LINKFILE_000.BIN, offset=0x170ABA00, size=0x25): Could not find a valid Omega-style zlib_header stream in blob; wrote raw to entry_03655.bin", that means Omega Force tagged a file with the compression marker in the IDX file, that's not an issue on your part or AE. No idea why Omega Force has some files marked as compressed that aren't compressed. Just ignore those kind of warnings, it's basically saying a file was flagged as compressed by the IDX file but isn't compressed.
 
-To help with finding specific files since files are extracted with incrementing filenames (a lot of the later Koei Tecmo games either strip filenames from the executable or obfuscate them, so Aldnoah Engine unpacks with incrementing filenames and extensions based on the file's data) and there will be thousands of files unpacked, I suggest using my Batch Binary File Scanner that scans binary files in the selected directory and all subdirectories within it. The link is https://gitlab.com/PythWare/batch-binary-file-scanner
+Use Batch Binary File Scanner (a tool I made) to scan through files quickly/easily. To help with finding specific files since files are extracted with incrementing filenames (a lot of the later Koei Tecmo games either strip filenames from the executable or obfuscate them, so Aldnoah Engine unpacks with incrementing filenames and extensions based on the file's data) and there will be thousands of files unpacked, I suggest using my Batch Binary File Scanner that scans binary files in the selected directory and all subdirectories within it. The link is https://github.com/PythWare/Batch-Binary-File-Scanner
 
 Most Omega Force games have signatureless subcontainers it seems, this is more documentation for those curious. They do have some containers with signatures but most subcontainers seem to be signatureless.
 
@@ -124,7 +150,7 @@ Most Omega Force games have signatureless subcontainers it seems, this is more d
 
 Some later Koei Tecmo games perform checks on certain models. If you swap in a non-playable character ingame through stuff like cheat engine, the game may crash.
 
-A simple workaround is to make the replacement model use the same IDX targets as a playable base character. In AE, this is done through taildata.
+A simple workaround is to make the replacement model use the same IDX targets as a playable base character. In AE, this is done through taildata. Later i'll add a "Swap taildata" button but for now this is what you should do
 
 Loose G1M/G1T files:
 
@@ -177,7 +203,7 @@ Short version:
 
 # Possible issues
 
-Audio/subcontainer KVS files, let's talk about that. AE can repack the subcontainers KVS files are in and apply new audio to the supported games but only Warriors Orochi 3 has full audio replacing support until I find the KVS metadata files for Toukiden Kiwami, Dynasty Warriors 7 XL, Dynasty Warriors 8 XL, Dynasty Warriors 8 Empires, Bladestorm Nightmare, and Warriors All Stars. Version 2.1 of AE should eliminate that issue but as of version 2.0 only Warriors Orochi 3 supports full audio replacing/adding.
+Audio/subcontainer KVS files, let's talk about that. AE can repack the subcontainers KVS files are in and apply new audio to the supported games but only Warriors Orochi 3 has full audio replacing support until I find the KVS metadata files for Toukiden Kiwami, Dynasty Warriors 7 XL, Dynasty Warriors 8 XL, Dynasty Warriors 8 Empires, Bladestorm Nightmare, and Warriors All Stars. Later versions of AE should eliminate that issue but as of version 2.015 only Warriors Orochi 3 supports full audio replacing/adding.
 
 You may see some subfolders unpacked with regular files but also empty files, don't delete the empty files if it belongs to the subcontainer (meaning it's stored within the folder where you found them), they're intentionally created to maintain indexing during repacking. It's normal behavior. Review Subcontainer Info section if needing more details.
 
@@ -187,4 +213,4 @@ If you encounter any issues/have questions then let me know on here, reddit, or 
 
 I know the unit data for Warriors Orochi 3 is within the file entry_00032.bin, that's within the Pack_00 folder when you unpack Orochi 3.
 
-Kybernes Tools (my other repository) is recommended for using with Aldnoah Engine, that will be my other main repository for GUI modding tools for Koei Tecmo games such as Festum Conversion, Wild Liberd, Kybernes Scanner, etc. They're more independent tools so i'm keeping them in the Kybernes Tools repository instead of this one. https://gitlab.com/PythWare/kybernes-tools
+Kybernes Tools (my other repository) is recommended for using with Aldnoah Engine, that will be my other main repository for GUI modding tools for Koei Tecmo games such as Festum Conversion, Wild Liberd, Kybernes Scanner, etc. They're more independent tools so i'm keeping them in the Kybernes Tools repository instead of this one. https://github.com/PythWare/Kybernes-Tools
