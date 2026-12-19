@@ -22,6 +22,7 @@ Use --fields "A,B,C" to copy other fields, --no-twin to leave the twin records a
 Commands
 --------
   status                      paths, install folder, enabled mods, library
+  inspect                     list the unpacked folder: files, sizes, first bytes, stray files, files that differ from the container
   install-folder PATH         remember the game folder
   swap / edit                 edit records and build the mod (see below)
   repack FOLDER [--out FILE]  the GUI's "Repack Subcontainer" (base file found automatically)

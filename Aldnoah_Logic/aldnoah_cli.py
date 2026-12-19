@@ -1431,6 +1431,54 @@ def cmd_mod_verify(args) -> None:
     log("OK: the game container holds exactly this mod's payload where the IDX points.")
 
 
+def cmd_inspect(args) -> None:
+    specs = get_tables(args.game)
+    if not specs and not args.folder:
+        raise CliError("no tables are defined for this game; pass --folder")
+    folder = os.path.abspath(args.folder) if args.folder else os.path.dirname(next(iter(specs.values())).section.file_path)
+    if not os.path.isdir(folder):
+        raise CliError(f"folder not found: {folder}")
+    base = find_base_file(folder)
+    with open(base, "rb") as handle:
+        blob = handle.read()
+    raw, tail = split_taildata(blob)
+    options = read_base_chunk_options(base)
+    files = list_folder_payload_files(folder)
+    known = {}
+    for key, spec in specs.items():
+        if os.path.dirname(spec.section.file_path).lower() == folder.lower():
+            known[os.path.basename(spec.section.file_path).lower()] = key
+    kind = "unrecognised"
+    try:
+        layout = read_universal_subcontainer_layout(raw)
+        kind = layout["kind"] if layout else kind
+    except Exception:
+        pass
+    log(f"Folder : {folder}")
+    log(f"Base   : {base}  ({len(blob):,} bytes, taildata {tail.hex(' ').upper() if tail else 'not recognised'})")
+    slots = sorted({len(o) for o in options})
+    log(f"Layout : {kind}, {' / '.join(str(n) for n in slots) if slots else '?'} slot(s) in the container; {len(files)} payload file(s) in the folder")
+    chunks = next((o for o in options if len(o) == len(files)), None)
+    log("")
+    log(f"{'#':>3}  {'name':<14}{'size':>10}  {'first 16 bytes':<48} notes")
+    for index, path in enumerate(files):
+        name = os.path.basename(path)
+        with open(path, "rb") as handle:
+            data = handle.read()
+        notes = []
+        if name.lower() in known:
+            notes.append(f"{known[name.lower()]} table")
+        if is_junk_name(name) or is_hidden_or_system(path):
+            notes.append("JUNK/hidden: ignored by builds")
+        elif looks_out_of_place(name):
+            notes.append("NOT an unpacked payload name")
+        if chunks is not None and not _chunk_equals(chunks[index], data):
+            notes.append("DIFFERS from the copy in the container")
+        log(f"{index:>3}  {name:<14}{len(data):>10,}  {data[:16].hex(' ').upper():<48} {'; '.join(notes)}")
+    if chunks is None and slots:
+        log(f"\nThe folder has {len(files)} files but the container has {' or '.join(str(n) for n in slots)} slots: the files marked JUNK / NOT an unpacked payload name are the likely extras.")
+
+
 def cmd_edit(args) -> None:
     specs = get_tables(args.game)
     if not specs:
@@ -1549,6 +1597,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_build_args(p)
     _add_op_args(p)
     p.set_defaults(func=cmd_edit)
+
+    p = sub.add_parser("inspect", help="list the unpacked subcontainer folder: files, sizes, headers, stray or modified files")
+    _add_game(p)
+    p.add_argument("--folder", help="unpacked folder (default: the one holding the NPC/officer tables)")
+    p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("repack", help="rebuild an unpacked subcontainer folder (the GUI's Repack Subcontainer)")
     p.add_argument("folder")
