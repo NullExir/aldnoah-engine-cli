@@ -30,6 +30,7 @@ from .aldnoah_editors import (
     make_stars,
 )
 from .aldnoah_energy import PROJECT_ROOT, BinaryRecordSectionSchema, NpcEditorSchema, get_npc_editor_schema
+from .aldnoah_export import NpcContext, csv_text
 from .aldnoah_infos import UNIT_NAMES
 from .aldnoah_officer_editor import format_field_value, helper_text_for_sized_value, parse_sized_int
 from .aldnoah_reusables import (
@@ -294,6 +295,7 @@ class NPCEditorWindow(tk.Toplevel):
             "Model ID": load_id_name_map(self.schema.model_map_path),
             "Moveset": load_id_name_map(self.schema.moveset_map_path),
         }
+        self.export_ctx = NpcContext(self.schema)
         self.dropdown_option_maps = self.build_dropdown_option_maps()
         self.dropdown_field_indices = [idx for idx, (field_name, _byte_width) in enumerate(self.schema.section.fields) if field_name in self.dropdown_option_maps]
         self.numeric_field_indices = [idx for idx in range(len(self.schema.section.fields)) if idx not in self.dropdown_field_indices]
@@ -345,7 +347,7 @@ class NPCEditorWindow(tk.Toplevel):
         self.canvas = NpcConstellationCanvas(shell.center_body, self)
         build_editor_center_panel(shell.center_body, canvas=self.canvas, jump_var=self.jump_var, jump_command=self.jump_to_slot, on_prev=lambda: self.change_slot(-1), on_next=lambda: self.change_slot(1), on_apply=self.apply_current_slot, schema=build_center_schema(self.schema))
         intro = f"Mod the {self.schema.section.file_label} unit fields" + (f" and the {len(self.schema.section.toggle_names)} flags" if self.schema.section.toggle_names else "") + ". Known id backed fields use readonly dropdowns so only mapped values are selected."
-        scroll = build_scrollable_editor_panel(shell.right_body, dirty_var=self.dirty_var, schema=EditorRightSchema(intro_text=intro, actions=[EditorActionSchema("Save NPC File", self.save_current_files, SELECT_GREEN), EditorActionSchema("Reload NPC File", self.reload_files, SELECT_GOLD, fg="#180E2B"), EditorActionSchema("Close Editor", self.on_close_request, SELECT_BLUE)]))
+        scroll = build_scrollable_editor_panel(shell.right_body, dirty_var=self.dirty_var, schema=EditorRightSchema(intro_text=intro, actions=[EditorActionSchema("Save NPC File", self.save_current_files, SELECT_GREEN), EditorActionSchema("Reload NPC File", self.reload_files, SELECT_GOLD, fg="#180E2B"), EditorActionSchema("Copy Unit", self.copy_current_unit, SELECT_BLUE), EditorActionSchema("Copy Listed (CSV)", self.copy_listed_units, SELECT_BLUE), EditorActionSchema("Close Editor", self.on_close_request, SELECT_BLUE)]))
         self.build_schema_field_section(scroll.fields_wrap)
         if self.schema.section.toggle_names:
             self.flag_vars = build_toggle_section(scroll.fields_wrap, schema=EditorToggleSectionSchema(self.schema.section.toggle_title, self.schema.section.toggle_subtitle, self.schema.section.toggle_names, self.schema.section.toggle_columns), on_toggle=self.on_flag_changed)
@@ -435,6 +437,34 @@ class NPCEditorWindow(tk.Toplevel):
     def set_status(self, text: str, color: str = STATUS_GOOD):
         self.status_var.set(text)
         self.status_label.config(fg=color)
+
+    def copy_text_to_clipboard(self, text: str, message: str, color: str = STATUS_GOOD):
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.set_status(message, color)
+
+    def copy_current_unit(self):
+        """Copy the selected unit (raw bytes, every field, flags) to the clipboard as plain text."""
+        if self.current_bytes is None:
+            self.set_status("No NPC file is loaded, nothing to copy.", STATUS_WARN)
+            return
+        slot_index = self.current_slot_index
+        text = self.export_ctx.text(bytes(self.current_bytes), slot_index)
+        if self.slot_dirty:
+            self.copy_text_to_clipboard(text, f"Copied {self.slot_label(slot_index)}, but unapplied field edits are not included (press Apply Unit first).", STATUS_WARN)
+        else:
+            self.copy_text_to_clipboard(text, f"Copied {self.slot_label(slot_index)} to the clipboard.")
+
+    def copy_listed_units(self):
+        """Copy every unit in the current list (respects the search box) as CSV, one row per unit."""
+        if self.current_bytes is None:
+            self.set_status("No NPC file is loaded, nothing to copy.", STATUS_WARN)
+            return
+        blob = bytes(self.current_bytes)
+        slots = [item[0] for item in self.filtered_slots]
+        text = csv_text(self.export_ctx.parts(blob), slots, lambda slot: self.export_ctx.label(blob, slot))
+        self.copy_text_to_clipboard(text, f"Copied {len(slots)} listed unit(s) as CSV (one row each).")
 
     def record_offset(self, slot_index: int) -> int:
         return self.schema.section.offset + (slot_index * self.schema.section.record_size)

@@ -34,6 +34,7 @@ from .aldnoah_energy import (
     OfficerEditorSchema,
     get_officer_editor_schema,
 )
+from .aldnoah_export import OfficerContext, csv_text
 from .aldnoah_reusables import (
     EditorBatchField,
     EditorBatchSelectionController,
@@ -371,6 +372,7 @@ class OfficerEditorWindow(tk.Toplevel):
         super().__init__(parent)
         self.game_id = game_id
         self.schema = get_officer_editor_schema(game_id)
+        self.export_ctx = OfficerContext(self.schema)
         self.officers = build_officer_infos(self.schema)
         self.filtered_officers = list(self.officers)
         self.current_primary_bytes: Optional[bytearray] = None
@@ -461,6 +463,8 @@ class OfficerEditorWindow(tk.Toplevel):
             actions=[
                 EditorActionSchema(f"Save Officer {file_word}", self.save_current_files, SELECT_GREEN),
                 EditorActionSchema(f"Reload Officer {file_word}", self.reload_files, SELECT_GOLD, fg="#180E2B"),
+                EditorActionSchema("Copy Officer", self.copy_current_officer, SELECT_BLUE),
+                EditorActionSchema("Copy Listed (CSV)", self.copy_listed_officers, SELECT_BLUE),
                 EditorActionSchema("Close Editor", self.on_close_request, SELECT_BLUE),
             ],
         )
@@ -512,6 +516,35 @@ class OfficerEditorWindow(tk.Toplevel):
     def set_status(self, text: str, color: str = STATUS_GOOD):
         self.status_var.set(text)
         self.status_label.config(fg=color)
+
+    def copy_text_to_clipboard(self, text: str, message: str, color: str = STATUS_GOOD):
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.set_status(message, color)
+
+    def copy_current_officer(self):
+        """Copy the selected officer (raw bytes and every field of each section) to the clipboard as plain text."""
+        if self.current_primary_bytes is None:
+            self.set_status("No officer file is loaded, nothing to copy.", STATUS_WARN)
+            return
+        index = self.current_officer_index
+        secondary = bytes(self.current_secondary_bytes) if self.current_secondary_bytes is not None else None
+        text = self.export_ctx.text(bytes(self.current_primary_bytes), secondary, index)
+        label = self.officers[index].label
+        if self.officer_dirty:
+            self.copy_text_to_clipboard(text, f"Copied {label}, but unapplied field edits are not included (press Apply Officer first).", STATUS_WARN)
+        else:
+            self.copy_text_to_clipboard(text, f"Copied {label} to the clipboard.")
+
+    def copy_listed_officers(self):
+        """Copy every officer in the current list (respects the search box) as CSV: primary section, one row each."""
+        if self.current_primary_bytes is None:
+            self.set_status("No officer file is loaded, nothing to copy.", STATUS_WARN)
+            return
+        slots = [officer.index for officer in self.filtered_officers]
+        text = csv_text([("", self.schema.primary_section, bytes(self.current_primary_bytes))], slots, lambda slot: self.officers[slot].label)
+        self.copy_text_to_clipboard(text, f"Copied {len(slots)} listed officer(s) as CSV (primary section, one row each).")
 
     def file_labels(self) -> List[str]:
         labels = [self.schema.primary_section.file_label]
