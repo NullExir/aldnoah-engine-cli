@@ -518,3 +518,5 @@ For best results, unpack to a SSD.
 If you encounter issues or have questions contact me through GitHub, Reddit, or Discord but please make sure you read the readme, AE_Guide.txt, and Aldnoah_Installer_Rules_Guide.txt first since those answer a lot of questions already.
 
 If Koei Tecmo has any issue with Aldnoah Engine, please contact me so I can comply. AE is intended for modding offline games so players and modders can keep enjoying them long after official support ends.
+
+Command line (no GUI): ae_cli.py edits records, rebuilds the subcontainer, creates the mod and applies/disables it in one command. See Text_Guides/AE_CLI_Guide.txt.

@@ -1,0 +1,65 @@
+Aldnoah Engine - command line guide (ae_cli.py)
+================================================
+
+ae_cli.py does the whole "edit a unit, rebuild, make a mod, apply it to the game" routine without the GUI.
+It shares its files with the GUI (Mods_Folder/<GAME>/manager_state.json, the <GAME>.MODS ledger,
+orig_container_sizes.json), so a mod applied here shows up as enabled in the Mod Manager and vice versa.
+
+Needs the same Python as main.pyw (tkinter + Pillow are imported by the shared modules, no window is opened).
+You still unpack the game once in the GUI. WAS_Unpacked is only READ: every build edits a copy in AE_Work/.
+
+Quick start (Warriors All-Stars, Ryu Hayabusa slot 19 -> Sayo slot 31)
+----------------------------------------------------------------------
+  python ae_cli.py install-folder "C:\Games\Warriors All-Stars"      (once; the folder with LINKDATA.BIN/.IDX)
+  python ae_cli.py swap --target 19 --source 31 --dry-run            (shows exactly what would change, writes nothing)
+  python ae_cli.py swap --target 19 --source 31 --apply              (build + package + apply)
+  python ae_cli.py mod disable "Sayo replaces Ryu Hayabusa"          (undo)
+
+What "swap" does: copies Name/Voice/Model/Moveset/Weapon ID and Param 7-10 from the source record over the target record,
+and the same for the twin records 100 slots up (131 -> 119), because the stock data keeps a second set of unit records there.
+Use --fields "A,B,C" to copy other fields, --no-twin to leave the twin records alone.
+
+Commands
+--------
+  status                      paths, install folder, enabled mods, library
+  install-folder PATH         remember the game folder
+  swap / edit                 edit records and build the mod (see below)
+  repack FOLDER [--out FILE]  the GUI's "Repack Subcontainer" (base file found automatically)
+  mod create FILE... --name N the Mod Creator (.WASM for one file, .WASP for several)
+  mod apply NAME|PATH         apply   (--disable-conflicts / --force when another mod patches the same game entry)
+  mod disable NAME            disable one mod
+  mod disable-all             restore everything and trim the containers back to their original size
+  mod list / mod verify NAME  list mods / check the game container really holds this mod's payload
+
+edit: --set, --flag, --copy (repeatable, applied in the order given)
+  --set  "[TABLE/]SLOTS:FIELD=VALUE"      --set "19,119:Param 7=100"      values: decimal, -1, 0x hex
+  --flag "[TABLE/]SLOTS:N=on|off"         --flag "19:27=off"
+  --copy "[TABLE/]SRC:DST[:F1,F2|all]"    --copy "officer/31:19"          (whole record when no fields are given)
+  TABLE is npc (default), officer (000.xl) or officer-stats (006.xl). SLOTS are the numbers the editors show: 19, 19,119, 119-121.
+  Field names ignore case/spaces: "Name ID" = name = name_id.
+
+Build options (swap and edit)
+  --name N  --author A  --version V  --genre G  --description D  --out FILE  --work-dir DIR
+  --apply  --disable-conflicts  --force  --dry-run  --no-verify
+Re-using a --name replaces that mod, so "change a value, run again" is one command.
+
+What gets checked
+  * before: the unpacked file is compared with the copy inside the base container (warns if the unpacked tree was altered)
+  * after rebuild: the rebuilt container must contain the edited file ("contents : verified")
+  * after apply: the IDX entry must point at bytes identical to the mod payload ("post-apply check ... OK")
+  * apply is all-or-nothing: on any error the IDX, container and ledger are rolled back
+  AE_Work/<GAME>/<mod>/build_manifest.json lists every change and the final record bytes of every edited slot.
+
+Experiments that are now one line each
+  Control swap to another playable character (is the problem Sayo's data or the method?):
+      python ae_cli.py swap --target 19 --source 20 --name "Ryu to Ayane" --apply
+  Pipeline check with no data change at all:
+      python ae_cli.py edit --set "19:Param 7=88" --name "noop" --apply
+  Also make the playable-officer row (000.xl) Sayo's:
+      python ae_cli.py swap --target 19 --source 31 --copy "officer/31:19" --apply
+  Try Sayo's Unknown 6 / Unknown 11 / flag 27 one at a time:
+      python ae_cli.py swap --target 19 --source 31 --set "19,119:Unknown 6=3" --apply
+      python ae_cli.py swap --target 19 --source 31 --set "19,119:Unknown 11=255" --apply
+      python ae_cli.py swap --target 19 --source 31 --flag "19,119:27=off" --apply
+
+Tests: python -m unittest discover -s tests -v   (builds a synthetic project; no game files needed)
