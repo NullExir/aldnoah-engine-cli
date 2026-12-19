@@ -75,10 +75,17 @@ WORK_MARKER = ".ae_cli_work"
 # Fields that carry a character's identity in Warriors All-Stars NPC records. In every stock record exported so far
 # Name/Voice/Model/Moveset/Weapon are the character's ID and Params 7-10 are derived from it (Param 7 = ID + 70,
 # Params 8-10 = ID, with Params 8/9 = ID + 200 in the second record set), so ``swap`` copies them all together.
+# "Name ID" is left out on purpose: changing it on a slot that is played as the leader crashes Warriors All-Stars at
+# battle start (tested on Ryu's slot 19 with Ayane's and Sayo's IDs), while the in-game name already follows Params 8-10.
 DEFAULT_SWAP_FIELDS: Dict[str, Tuple[str, ...]] = {
-    "WAS": ("Name ID", "Voice ID", "Model ID", "Moveset ID", "Weapon ID", "Param 7", "Param 8", "Param 9", "Param 10"),
+    "WAS": ("Voice ID", "Model ID", "Moveset ID", "Weapon ID", "Param 7", "Param 8", "Param 9", "Param 10"),
 }
+LEADER_UNSAFE_FIELDS: Dict[str, Tuple[str, ...]] = {"WAS": ("Name ID",)}
 DEFAULT_TWIN_OFFSET: Dict[str, int] = {"WAS": 100}
+
+# column type code -> byte width, as stored in the header of every ``NNN.XL`` table (verified on all 46 WAS tables)
+XL_TYPE_WIDTHS: Dict[int, int] = {1: 4, 2: 2, 3: 1, 4: 4, 5: 2, 6: 1}
+RAW_TABLE_RE = re.compile(r"^(\d{3})\.xl$", re.IGNORECASE)
 
 
 class CliError(Exception):
@@ -150,8 +157,66 @@ class TableSpec:
     labeler: Callable[[bytes, int], str]
 
 
+def read_xl_header(path: str) -> Optional[Tuple[int, int, int, Tuple[int, ...]]]:
+    """(record count, record size, header size, column widths) of an ``NNN.XL`` table, or None if it is not one.
+
+    Header layout: ``"XL" 13 00``, u16 file size (low 16 bits), u16 column count, u16 record count, u16 record size,
+    u16 header size, 2 bytes 0, then one type byte per column. The file must be exactly header + count * size bytes.
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as handle:
+            head = handle.read(16)
+            if len(head) < 16 or head[:2] != b"XL":
+                return None
+            _size16, columns, count, record, header = struct.unpack_from("<HHHHH", head, 4)
+            types = handle.read(columns)
+    except OSError:
+        return None
+    if columns == 0 or len(types) != columns or any(t not in XL_TYPE_WIDTHS for t in types):
+        return None
+    widths = tuple(XL_TYPE_WIDTHS[t] for t in types)
+    if sum(widths) != record or header < 16 + columns or header + count * record != size:
+        return None
+    return count, record, header, widths
+
+
+def raw_xl_tables(folder: str, skip_names: Set[str]) -> Dict[str, TableSpec]:
+    """One table per ``NNN.XL`` file in ``folder`` that no editor covers: ``xl025`` is 025.XL, columns are named Col 1..Col N.
+
+    Slots are numbered like the editors do (slot = row + 1). Files that are not valid XL tables are skipped.
+    """
+    specs: Dict[str, TableSpec] = {}
+    if not os.path.isdir(folder):
+        return specs
+    for entry in sorted(os.listdir(folder)):
+        match = RAW_TABLE_RE.match(entry)
+        path = os.path.join(folder, entry)
+        if not match or entry.lower() in skip_names or not os.path.isfile(path):
+            continue
+        header = read_xl_header(path)
+        if header is None:
+            continue
+        count, record, offset, widths = header
+        key = f"xl{match.group(1)}"
+        section = BinaryRecordSectionSchema(
+            file_label=entry.lower(),
+            file_path=path,
+            export_dir=os.path.join(PROJECT_ROOT, "AE_Work", "raw_edits"),
+            file_name=entry,
+            offset=offset,
+            record_size=record,
+            fields=tuple((f"Col {index + 1}", width) for index, width in enumerate(widths)),
+            section_title=f"{entry} raw table",
+            section_subtitle="Unnamed columns read from the XL header.",
+            hex_field_prefixes=(),
+        )
+        specs[key] = TableSpec(key, section, count, lambda _blob, slot, k=key: f"{k} row {slot + 1}")
+    return specs
+
+
 def get_tables(game: str) -> Dict[str, TableSpec]:
-    """Every editable record table the editors know for a game: npc, officer, officer-stats."""
+    """Every record table for a game: npc, officer, officer-stats (named fields) plus xlNNN (any other XL table, unnamed columns)."""
     tables: Dict[str, TableSpec] = {}
     npc = NPC_EDITOR_SCHEMAS.get(game)
     if npc is not None:
@@ -163,6 +228,14 @@ def get_tables(game: str) -> Dict[str, TableSpec]:
         tables["officer"] = TableSpec("officer", officer.primary_section, officer.officer_count, lambda _blob, slot, c=octx: c.label(slot))
         if officer.secondary_section is not None:
             tables["officer-stats"] = TableSpec("officer-stats", officer.secondary_section, officer.officer_count, lambda _blob, slot, c=octx: c.label(slot))
+    if npc is not None:
+        covered = {npc.section.file_name.lower()}
+        if officer is not None:
+            covered.add(officer.primary_section.file_name.lower())
+            if officer.secondary_section is not None:
+                covered.add(officer.secondary_section.file_name.lower())
+        for key, spec in raw_xl_tables(os.path.dirname(npc.section.file_path), covered).items():
+            tables.setdefault(key, spec)
     return tables
 
 
@@ -315,7 +388,10 @@ def split_table(text: str, tables: Dict[str, TableSpec]) -> Tuple[str, str]:
         table, _sep, rest = text.partition("/")
         table = table.strip().lower()
         if table not in tables:
-            raise CliError(f"unknown table '{table}'. Available for this game: {', '.join(sorted(tables))}")
+            named = sorted(key for key in tables if not key.startswith("xl"))
+            raw = sum(1 for key in tables if key.startswith("xl"))
+            extra = f", plus {raw} raw tables xlNNN (NNN = the file number; list them with: ae_cli.py show)" if raw else ""
+            raise CliError(f"unknown table '{table}'. Available for this game: {', '.join(named)}{extra}")
         return table, rest.strip()
     if "npc" in tables:
         return "npc", text.strip()
@@ -1553,6 +1629,52 @@ def cmd_swap(args) -> None:
     run_build(args, ops, specs, default_name=f"{names[0]} replaces {names[1]}")
 
 
+def cmd_show(args) -> None:
+    specs = get_tables(args.game)
+    if not specs:
+        raise CliError(f"no record tables are defined for '{args.game}'")
+    if not args.table:
+        log("Tables (SLOTS are 1-based: slot N is row N-1; the editors number records the same way):")
+        for key in sorted(specs):
+            spec = specs[key]
+            named = "named fields" if not key.startswith("xl") else "Col 1..Col N"
+            log(f"  {key:<14} {spec.section.file_label:<8} {spec.count:>6} records x {spec.section.record_size:>3} bytes   {named}")
+        log("\nShow records:  python ae_cli.py show TABLE SLOT [SLOT ...]   (several slots print only the fields that differ; --all prints every field)")
+        return
+    key = args.table.strip().lower()
+    if key.isdigit():
+        key = f"xl{int(key):03d}"
+    if key not in specs:
+        raise CliError(f"unknown table '{args.table}'. Run  python ae_cli.py show  to list the tables.")
+    spec = specs[key]
+    slots: List[int] = []
+    for token in args.slots:
+        for slot in parse_slots(token, spec):
+            if slot not in slots:
+                slots.append(slot)
+    if not slots:
+        raise CliError(f"give at least one slot, e.g.  python ae_cli.py show {key} 19 31")
+    try:
+        blob = ex.read_blob(spec.section, edited=False)
+    except FileNotFoundError as exc:
+        raise CliError(str(exc)) from exc
+    table = RecordTable(spec, blob)
+    decoded = [table.decode(slot)[0] for slot in slots]
+    for slot in slots:
+        log(f"[{key}] slot {slot + 1}: {spec.labeler(blob, slot)}")
+    width = max(8, max(len(str(slot + 1)) for slot in slots) + 5)
+    log("")
+    log(f"{'field':<20}" + "".join(f"{'slot ' + str(slot + 1):>{width}}" for slot in slots))
+    shown = 0
+    for index, (name, _w, _v) in enumerate(decoded[0]):
+        values = [row[index][2] for row in decoded]
+        if args.all or len(slots) == 1 or len(set(values)) > 1:
+            log(f"{name:<20}" + "".join(f"{value:>{width}}" for value in values))
+            shown += 1
+    if not shown:
+        log("(the selected records are identical)")
+
+
 # --------------------------------------------------------------------------- argument parsing
 
 class _OpAction(argparse.Action):
@@ -1627,6 +1749,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_build_args(p)
     _add_op_args(p)
     p.set_defaults(func=cmd_edit)
+
+    p = sub.add_parser("show", help="list the tables, or print records (several slots: only the differing fields)")
+    _add_game(p)
+    p.add_argument("table", nargs="?", help="npc, officer, officer-stats or xlNNN (a bare number such as 025 also works)")
+    p.add_argument("slots", nargs="*", help="slot numbers as the editors show them (1-based): 19 31 119-121")
+    p.add_argument("--all", action="store_true", help="print every field, not only the ones that differ")
+    p.set_defaults(func=cmd_show)
 
     p = sub.add_parser("inspect", help="list the unpacked subcontainer folder: files, sizes, headers, stray or modified files")
     _add_game(p)

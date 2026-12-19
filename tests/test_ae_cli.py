@@ -51,6 +51,30 @@ def sha(path):
         return hashlib.sha256(handle.read()).hexdigest()
 
 
+XL_WIDTHS = {1: 4, 2: 2, 3: 1, 4: 4, 5: 2, 6: 1}
+
+
+def xl_table(types, rows):
+    """A valid ``NNN.XL`` table: 16-byte header, one type byte per column, 0xFF padding to a multiple of 4, then the rows."""
+    record = sum(XL_WIDTHS[t] for t in types)
+    header = 16 + len(types)
+    header += -header % 4
+    body = b"".join(b"".join(int(v).to_bytes(XL_WIDTHS[t], "little") for t, v in zip(types, row)) for row in rows)
+    blob = bytearray(b"XL\x13\x00" + struct.pack("<HHHHH", 0, len(types), len(rows), record, header) + b"\x00\x00")
+    blob += bytes(types) + b"\xff" * (header - 16 - len(types)) + body
+    struct.pack_into("<H", blob, 4, len(blob) & 0xFFFF)
+    return bytes(blob)
+
+
+RAW_TYPES = [2, 3, 5, 1]
+RAW_ROWS = [[100 + i, i, 1000 * i, 70000 * i] for i in range(5)]
+
+
+def ryu_name_kept(record):
+    """The hand-made GUI edit (fx.NPC_19_EDITED_BY_HAND) with Ryu's own Name ID put back: what ``swap`` writes by default."""
+    return bytes(fx.NPC_RYU_19[:2]) + bytes(record[2:])
+
+
 def build_files():
     """Chunk payloads of the synthetic entry_00000 (000.xl officer, 001.xl npc, ...)."""
     officer = bytearray(SIG + bytes(0x135C + 0x20))
@@ -64,6 +88,7 @@ def build_files():
     for index in range(2, 6):
         files[f"{index:03d}.xl"] = SIG + bytes([index]) * (100 + index)
     files["006.xl"] = stats
+    files["007.xl"] = xl_table(RAW_TYPES, RAW_ROWS)
     return files
 
 
@@ -155,7 +180,8 @@ class RecordEditing(ProjectCase):
         specs, table = self.table()
         fields = ",".join(self.cli.DEFAULT_SWAP_FIELDS["WAS"])
         self.cli.apply_ops(self.ops(("copy", f"31:19:{fields}")), {"npc": table})
-        self.assertEqual(bytes(table.data[NPC_OFFSET + 18 * NPC_SIZE :][:NPC_SIZE]), fx.NPC_19_EDITED_BY_HAND)
+        self.assertEqual(bytes(table.data[NPC_OFFSET + 18 * NPC_SIZE :][:NPC_SIZE]), ryu_name_kept(fx.NPC_19_EDITED_BY_HAND))
+        self.assertNotIn("Name ID", self.cli.DEFAULT_SWAP_FIELDS["WAS"])
 
     def test_swap_leaves_unrelated_slots_alone(self):
         _specs, table = self.table()
@@ -245,8 +271,9 @@ class Pipeline(ProjectCase):
         before = sha(os.path.join(self.unpacked, "001.xl"))
         code, out, _err = self.swap("--dry-run")
         self.assertEqual(code, 0, out)
-        self.assertIn("Name ID", out)
-        self.assertIn("Ryu Hayabusa | Slot 019  ->  Sayo | Slot 019", out)
+        self.assertIn("Voice ID", out)
+        self.assertNotIn("Name ID", out)
+        self.assertIn("Ryu Hayabusa | Slot 019", out)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "AE_Work")))
         self.assertFalse(os.path.exists(self.mods) and any(f.endswith(".WASM") for f in os.listdir(self.mods)))
         self.assertEqual(sha(os.path.join(self.unpacked, "001.xl")), before)
@@ -269,14 +296,15 @@ class Pipeline(ProjectCase):
 
         layout = unpack.read_universal_subcontainer_layout(entry.payload)
         chunks = unpack.extract_original_layout_chunk_options(entry.payload, layout)[0]
-        self.assertEqual(self.npc_record(chunks[1], 19), fx.NPC_19_EDITED_BY_HAND)
-        # twin record 119 got Sayo's twin values (Param 8/9 = 230), flags stay Ryu's
+        self.assertEqual(self.npc_record(chunks[1], 19), ryu_name_kept(fx.NPC_19_EDITED_BY_HAND))
+        # twin record 119 got Sayo's twin values (Param 8/9 = 230), Name ID and flags stay Ryu's
         twin = self.npc_record(chunks[1], 119)
-        self.assertEqual(twin[:13], fx.NPC_SAYO_131[:13])
+        self.assertEqual(twin[:2], fx.NPC_RYU_119[:2])
+        self.assertEqual(twin[2:13], fx.NPC_SAYO_131[2:13])
         self.assertEqual(struct_u16(twin, 0x22), 230)
         self.assertEqual(twin[0x2B:], fx.NPC_RYU_119[0x2B:])
         # untouched files are byte-identical
-        for index in (0, 2, 3, 4, 5, 6):
+        for index in (0, 2, 3, 4, 5, 6, 7):
             self.assertEqual(chunks[index], self.read(os.path.join(self.unpacked, f"{index:03d}.xl")))
 
     def test_swap_diff_matches_what_we_predicted_for_slot_119_vs_131(self):
@@ -291,7 +319,7 @@ class Pipeline(ProjectCase):
         specs = self.cli.get_tables("WAS")
         section = specs["npc"].section
         diff = [name for (name, _w, a, _o), (_n2, _w2, b, _o2) in zip(self.cli.ex.decode_fields(section, r119), self.cli.ex.decode_fields(section, r131)) if a != b]
-        self.assertEqual(diff, ["Param 4", "Param 5", "Unknown 6", "Unknown 11"])
+        self.assertEqual(diff, ["Name ID", "Param 4", "Param 5", "Unknown 6", "Unknown 11"])
 
     def test_no_op_build_is_a_valid_pipeline_check(self):
         code, out, _err = run(self.cli, "edit", "--set", "19:Param 7=88", "--name", "noop", "--install-folder", self.game)
@@ -333,6 +361,109 @@ def struct_u16(blob, offset):
 
 
 # --------------------------------------------------------------------------- applying to the game
+
+class LeaderSafety(ProjectCase):
+    def test_name_id_is_not_swapped_by_default(self):
+        code, out, err = self.swap("--dry-run")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("warning", out + err)
+
+    def test_explicit_name_id_swap_still_works_but_warns(self):
+        code, out, err = self.swap("--fields", "Name ID,Model ID", "--dry-run")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("slot 19   Name ID", out)
+        self.assertIn("warning: changing Name ID", out)
+        self.assertIn("crashed the game at battle start", out)
+
+    def test_set_and_whole_record_copy_of_name_id_warn_too(self):
+        _code, out, err = run(self.cli, "edit", "--set", "19:Name ID=30", "--dry-run")
+        self.assertIn("warning: changing Name ID", out + err)
+        _code, out, err = run(self.cli, "edit", "--copy", "31:19", "--dry-run")
+        self.assertIn("warning: changing Name ID", out + err)
+        _code, out, err = run(self.cli, "edit", "--set", "19:Param 4=134", "--dry-run")
+        self.assertNotIn("warning", out + err)
+
+
+class RawTables(ProjectCase):
+    def raw_row(self, blob, row):
+        header = 16 + len(RAW_TYPES)
+        header += -header % 4
+        size = sum(XL_WIDTHS[t] for t in RAW_TYPES)
+        record = blob[header + row * size : header + (row + 1) * size]
+        out, cursor = [], 0
+        for t in RAW_TYPES:
+            out.append(int.from_bytes(record[cursor : cursor + XL_WIDTHS[t]], "little"))
+            cursor += XL_WIDTHS[t]
+        return out
+
+    def test_uncovered_xl_files_become_tables_and_non_xl_files_are_skipped(self):
+        specs = self.cli.get_tables("WAS")
+        self.assertEqual(sorted(k for k in specs if k.startswith("xl")), ["xl007"])
+        spec = specs["xl007"]
+        self.assertEqual((spec.count, spec.section.record_size), (5, 9))
+        self.assertEqual([w for _n, w in spec.section.fields], [2, 1, 2, 4])
+        self.assertEqual(spec.section.fields[0][0], "Col 1")
+
+    def test_header_validation(self):
+        good = os.path.join(self.tmp, "good.xl")
+        with open(good, "wb") as handle:
+            handle.write(xl_table(RAW_TYPES, RAW_ROWS))
+        self.assertEqual(self.cli.read_xl_header(good)[:2], (5, 9))
+        for name, data in (("short.xl", xl_table(RAW_TYPES, RAW_ROWS)[:-1]), ("magic.xl", b"XX" + xl_table(RAW_TYPES, RAW_ROWS)[2:]), ("type.xl", None)):
+            path = os.path.join(self.tmp, name)
+            if data is None:
+                data = bytearray(xl_table(RAW_TYPES, RAW_ROWS))
+                data[16] = 9  # unknown column type
+            with open(path, "wb") as handle:
+                handle.write(bytes(data))
+            self.assertIsNone(self.cli.read_xl_header(path), name)
+
+    def test_set_and_copy_on_a_raw_table_build_a_verified_mod(self):
+        code, out, err = run(self.cli, "edit", "--set", "xl007/2:Col 3=777", "--copy", "xl007/5:1", "--name", "raw", "--install-folder", self.game)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("contents  : verified", out)
+        self.assertIn("xl007         slot 2    Col 3", out)
+        staged = self.read(os.path.join(self.tmp, "AE_Work", "WAS", "raw", "stage", "Pack_00", "entry_00000", "007.xl"))
+        self.assertEqual(self.raw_row(staged, 1), [101, 1, 777, 70000])
+        self.assertEqual(self.raw_row(staged, 0), RAW_ROWS[4])
+        self.assertEqual(self.raw_row(staged, 2), RAW_ROWS[2])
+        self.assertEqual(self.read(os.path.join(self.unpacked, "007.xl")), xl_table(RAW_TYPES, RAW_ROWS))
+
+    def test_slots_are_one_based_and_range_checked(self):
+        code, _out, err = run(self.cli, "edit", "--set", "xl007/6:Col 1=1", "--dry-run")
+        self.assertNotEqual(code, 0)
+        self.assertIn("out of range (1-5)", err)
+        code, _out, err = run(self.cli, "edit", "--set", "xl007/1:Col 9=1", "--dry-run")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no field called 'Col 9'", err)
+
+    def test_unknown_table_error_mentions_raw_tables(self):
+        code, _out, err = run(self.cli, "edit", "--set", "xl123/1:Col 1=1", "--dry-run")
+        self.assertNotEqual(code, 0)
+        self.assertIn("unknown table 'xl123'", err)
+        self.assertIn("raw tables xlNNN", err)
+
+    def test_show_lists_tables_and_prints_only_differences(self):
+        code, out, err = run(self.cli, "show")
+        self.assertEqual(code, 0, err)
+        for key in ("npc", "officer", "officer-stats", "xl007"):
+            self.assertIn(key, out)
+        code, out, err = run(self.cli, "show", "007", "2", "4")
+        self.assertEqual(code, 0, err)
+        self.assertIn("slot 2", out)
+        self.assertIn("Col 3", out)
+        self.assertIn("3000", out)
+        code, out, _err = run(self.cli, "show", "npc", "19", "31")
+        self.assertEqual(code, 0)
+        self.assertIn("Model ID", out)
+        self.assertNotIn("Param 3 ", out.replace("Param 30", ""))  # identical fields are left out
+        code, out, _err = run(self.cli, "show", "xl007", "2", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("slot 2:"), 1)
+        code, _out, err = run(self.cli, "show", "xl007")
+        self.assertNotEqual(code, 0)
+        self.assertIn("at least one slot", err)
+
 
 class Applying(ProjectCase):
     def entry(self, idx_path=None):
@@ -519,7 +650,7 @@ class Verification(ProjectCase):
         self.assertIn("the ORIGINAL file is still there", out)
 
     def test_layout_reread_not_lining_up_falls_back_to_content_search(self):
-        self.cli.extract_original_layout_chunk_options = lambda raw, layout: ([b""] * 7,)
+        self.cli.extract_original_layout_chunk_options = lambda raw, layout: ([b""] * 8,)
         code, out, err = self.swap()
         self.assertEqual(code, 0, out + err)
         self.assertIn("verified by content search", out)
@@ -588,7 +719,7 @@ class StrayFiles(ProjectCase):
             handle.write(b"my notes")
         code, out, err = self.swap()
         self.assertEqual(code, 2)
-        self.assertIn("holds 8 file(s) but entry_00000.bin has 7 slot(s)", err)
+        self.assertIn("holds 9 file(s) but entry_00000.bin has 8 slot(s)", err)
         self.assertIn("notes.txt", err)
         self.assertNotIn("Universal rebuild failed", err)
 
@@ -608,7 +739,7 @@ class StrayFiles(ProjectCase):
             handle.write(data)
         code, out, err = run(self.cli, "inspect")
         self.assertEqual(code, 0, out + err)
-        self.assertIn("Layout : pairtable, 7 slot(s) in the container; 8 payload file(s)", out)
+        self.assertIn("Layout : pairtable, 8 slot(s) in the container; 9 payload file(s)", out)
         self.assertIn("JUNK/hidden: ignored by builds", out)
         self.assertIn("likely extras", out)
         os.remove(os.path.join(self.unpacked, "Thumbs.db"))

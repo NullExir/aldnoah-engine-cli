@@ -28,6 +28,8 @@ Commands
   inspect                     list the unpacked folder: files, sizes, first bytes, stray files, files that differ from the container
   install-folder PATH         remember the game folder
   swap / edit                 edit records and build the mod (see below)
+  show [TABLE SLOT...]        no arguments: list every table. With slots: print those records (several slots: only the fields that differ,
+                              --all prints every field), e.g.  show xl025 19 31     show npc 19 31
   repack FOLDER [--out FILE]  the GUI's "Repack Subcontainer" (base file found automatically)
   mod create FILE... --name N the Mod Creator (.WASM for one file, .WASP for several)
   mod apply NAME|PATH         apply   (--disable-conflicts / --force when another mod patches the same game entry)
@@ -39,8 +41,20 @@ edit: --set, --flag, --copy (repeatable, applied in the order given)
   --set  "[TABLE/]SLOTS:FIELD=VALUE"      --set "19,119:Param 7=100"      values: decimal, -1, 0x hex
   --flag "[TABLE/]SLOTS:N=on|off"         --flag "19:27=off"
   --copy "[TABLE/]SRC:DST[:F1,F2|all]"    --copy "officer/31:19"          (whole record when no fields are given)
-  TABLE is npc (default), officer (000.xl) or officer-stats (006.xl). SLOTS are the numbers the editors show: 19, 19,119, 119-121.
-  Field names ignore case/spaces: "Name ID" = name = name_id.
+  TABLE is npc (default, 001.xl), officer (000.xl), officer-stats (006.xl) or xlNNN for any other NNN.XL file (xl025 = 025.XL).
+  SLOTS are the numbers the editors show: 19, 19,119, 119-121. They are 1-based: slot N is row N-1, so slot 19 is the record
+  whose Name ID is 18. Field names ignore case/spaces: "Name ID" = name = name_id.
+
+Raw tables (xlNNN)
+  Every XL table the editors do not cover is available with unnamed columns "Col 1" ... "Col N" (widths come from the table header,
+  all values are unsigned). Use  show  to list them and to compare records, then --set / --copy like any other table:
+      python ae_cli.py show xl025 19 31
+      python ae_cli.py swap --target 19 --source 31 --copy "xl025/31:19" --dry-run
+      python ae_cli.py edit --set "xl025/19:Col 3=30" --name "weapon test" --apply
+  Known so far (Warriors All-Stars, checked against the game's own screens):
+      006.xl  officer-stats: per officer 150 values = Health (Col 1-50), Attack (Col 51-100), Defense (Col 101-150), one per level
+              (checked at level 50 against the Hero Info screen: Ryu's Col 50 / 100 / 150 are 784 / 843 / 842, Sayo's 796 / 796 / 849)
+      all other tables: meaning not mapped yet; use  show  and one-field-at-a-time tests to find out.
 
 Build options (swap and edit)
   --name N  --author A  --version V  --genre G  --description D  --out FILE  --work-dir DIR
@@ -69,6 +83,8 @@ Experiments that are now one line each
       python ae_cli.py swap --target 19 --source 20 --name "Ryu to Ayane" --apply
   Pipeline check with no data change at all:
       python ae_cli.py edit --set "19:Param 7=88" --name "noop" --apply
+  Sayo's stats on Ryu's slot (health / attack / defense curves):
+      python ae_cli.py swap --target 19 --source 31 --copy "officer-stats/31:19" --apply
   Also make the playable-officer row (000.xl) Sayo's:
       python ae_cli.py swap --target 19 --source 31 --copy "officer/31:19" --apply
   Try Sayo's Unknown 6 / Unknown 11 / flag 27 one at a time:
