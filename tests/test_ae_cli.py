@@ -483,6 +483,80 @@ class Applying(ProjectCase):
         self.assertIn("LINKDATA.BIN", out)
 
 
+class Verification(ProjectCase):
+    """The rebuilt container must provably contain the edit - and a flaky layout re-read must not block a good build."""
+
+    def fake_repacker(self, mutate):
+        def fake(folder, base, status_callback=None, **_kw):
+            out = os.path.join(os.path.dirname(base), os.path.splitext(os.path.basename(base))[0] + "_rebuilt.bin")
+            blob = bytearray(self.read(base))
+            mutate(blob)
+            with open(out, "wb") as handle:
+                handle.write(blob)
+            return out
+
+        return fake
+
+    def test_repacker_returning_the_original_is_caught(self):
+        self.cli.repack_from_folder = self.fake_repacker(lambda blob: None)
+        code, out, err = self.swap()
+        self.assertEqual(code, 2)
+        self.assertIn("returned the original container unchanged", out)
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "T.WASM")))
+        code, out, err = self.swap("--no-verify")
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(os.path.exists(os.path.join(self.mods, "T.WASM")))
+
+    def test_edit_missing_from_rebuilt_container_is_caught_with_details(self):
+        def damage(blob):
+            blob[500] ^= 0xFF  # differs from the base, but nothing of the edit is in it
+
+        self.cli.repack_from_folder = self.fake_repacker(damage)
+        code, out, err = self.swap()
+        self.assertEqual(code, 2)
+        self.assertIn("001.xl is not inside the rebuilt container", out)
+        self.assertIn("layout kind: base=pairtable", out)
+        self.assertIn("the ORIGINAL file is still there", out)
+
+    def test_layout_reread_not_lining_up_falls_back_to_content_search(self):
+        self.cli.extract_original_layout_chunk_options = lambda raw, layout: ([b""] * 7,)
+        code, out, err = self.swap()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("verified by content search", out)
+        self.assertTrue(os.path.exists(os.path.join(self.mods, "T.WASM")))
+
+    def test_verified_for_every_layout_kind(self):
+        def offsets(chunks, align=16):
+            table_end = 4 + 4 * len(chunks)
+            first = (table_end + align - 1) // align * align
+            cursor, offs, body = first, [], bytearray()
+            for chunk in chunks:
+                offs.append(cursor)
+                pad = (-len(chunk)) % align
+                body += chunk + b"\0" * pad
+                cursor += len(chunk) + pad
+            return struct.pack("<I", len(chunks)) + b"".join(struct.pack("<I", o) for o in offs) + b"\0" * (first - table_end) + bytes(body)
+
+        def sequential(chunks, align=16):
+            table_end = 4 + 4 * len(chunks)
+            start = (table_end + align - 1) // align * align
+            return struct.pack("<I", len(chunks)) + b"".join(struct.pack("<I", len(c)) for c in chunks) + b"\0" * (start - table_end) + b"".join(chunks)
+
+        files = build_files()
+        names = sorted(files)
+        taildata = bytes([0]) + struct.pack("<I", 64) + bytes([1])
+        for kind, builder in (("pairtable", pairtable), ("offsets", offsets), ("sequential", sequential)):
+            with open(self.unpacked + ".bin", "wb") as handle:
+                handle.write(builder([files[n] for n in names]) + taildata)
+            code, out, err = self.swap()
+            self.assertEqual(code, 0, f"{kind}: {out}{err}")
+            self.assertIn("contents  : verified", out, kind)
+            import json
+
+            manifest = json.loads(self.read(os.path.join(self.tmp, "AE_Work", "WAS", "T", "build_manifest.json")))
+            self.assertIn(f"layout kind: base={kind}, rebuilt={kind}", manifest["rebuilt"][0]["details"], kind)
+
+
 class ExistingTools(ProjectCase):
     def test_ae_export_still_works_and_gui_entry_point_still_resolves(self):
         import subprocess

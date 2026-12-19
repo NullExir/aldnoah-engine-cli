@@ -423,15 +423,35 @@ def _chunk_equals(chunk: bytes, data: bytes) -> bool:
     return chunk.startswith(data) and not any(chunk[len(data):])
 
 
-def read_base_chunks(base_path: str) -> Optional[List[bytes]]:
+def _has_layout(raw: bytes) -> bool:
+    try:
+        return read_universal_subcontainer_layout(raw) is not None
+    except Exception:
+        return False
+
+
+def split_taildata(blob: bytes) -> Tuple[bytes, bytes]:
+    """(container bytes, taildata) using the same rule the repacker uses; taildata is b'' when it is not recognised."""
+    return split_optional_taildata(blob, _has_layout)
+
+
+def split_taildata_lenient(blob: bytes) -> Tuple[bytes, bytes]:
+    """Like split_taildata, but falls back to 'the last 6 bytes' exactly as the Mod Creator and Mod Manager do."""
+    raw, tail = split_taildata(blob)
+    if tail:
+        return raw, tail
+    return blob[:-TAILDATA_LEN], blob[-TAILDATA_LEN:]
+
+
+def read_base_chunk_options(base_path: str) -> List[List[bytes]]:
     with open(base_path, "rb") as handle:
         blob = handle.read()
-    raw, _tail = split_optional_taildata(blob, lambda r: read_universal_subcontainer_layout(r) is not None)
-    layout = read_universal_subcontainer_layout(raw)
-    if not layout:
-        return None
-    options = extract_original_layout_chunk_options(raw, layout)
-    return options[0] if options else None
+    raw, _tail = split_taildata(blob)
+    try:
+        layout = read_universal_subcontainer_layout(raw)
+        return [list(option) for option in extract_original_layout_chunk_options(raw, layout)] if layout else []
+    except Exception:
+        return []
 
 
 def check_unpacked_matches_base(folder: str, base_path: str, file_names: Sequence[str]) -> List[str]:
@@ -442,20 +462,21 @@ def check_unpacked_matches_base(folder: str, base_path: str, file_names: Sequenc
     cannot be determined for the container's layout.
     """
     try:
-        chunks = read_base_chunks(base_path)
         files = list_folder_payload_files(folder)
-        if not chunks or len(chunks) != len(files):
-            return []
         names = [os.path.basename(p) for p in files]
-        differing = []
-        for name in file_names:
-            if name not in names:
+        for chunks in read_base_chunk_options(base_path):
+            if len(chunks) != len(files):
                 continue
-            with open(os.path.join(folder, name), "rb") as handle:
-                disk = handle.read()
-            if not _chunk_equals(chunks[names.index(name)], disk):
-                differing.append(name)
-        return differing
+            differing = []
+            for name in file_names:
+                if name not in names:
+                    continue
+                with open(os.path.join(folder, name), "rb") as handle:
+                    disk = handle.read()
+                if not _chunk_equals(chunks[names.index(name)], disk):
+                    differing.append(name)
+            return differing
+        return []
     except Exception:
         return []
 
@@ -468,28 +489,83 @@ class RebuildResult:
     stored_name: str
     verification: str
     taildata_note: str
+    details: List[str] = field(default_factory=list)
     target: Optional[Tuple[int, int, int]] = None  # idx marker, IDX entry offset, compression marker
 
 
-def verify_rebuilt(rebuilt_path: str, stage_folder: str, edited: Dict[str, bytes]) -> str:
-    """Proves the rebuilt container really holds the edited files. Returns 'verified', 'skipped: ...' or 'FAILED: ...'."""
+def _first_difference(a: bytes, b: bytes) -> int:
+    for index, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return index
+    return min(len(a), len(b))
+
+
+def verify_rebuilt(rebuilt_path: str, base_path: str, stage_folder: str, edited: Dict[str, bytes], originals: Dict[str, bytes]) -> Tuple[str, List[str]]:
+    """Proves the rebuilt container really holds the edited files.
+
+    Returns (status, details). status starts with 'verified', 'FAILED' or 'skipped'. Two independent checks:
+      1. layout check - re-read the rebuilt container and compare the chunk of every edited file;
+      2. content check - search the container for the edited bytes (does not depend on layout detection).
+    FAILED only when the edit is really missing (or the repacker handed back the unchanged original).
+    """
+    details: List[str] = []
     try:
         with open(rebuilt_path, "rb") as handle:
             blob = handle.read()
-        raw = blob[:-TAILDATA_LEN]
-        layout = read_universal_subcontainer_layout(raw)
-        if not layout:
-            return "skipped: rebuilt layout is not a universal subcontainer"
+        with open(base_path, "rb") as handle:
+            base_blob = handle.read()
+        raw, tail = split_taildata_lenient(blob)
+        base_raw, base_tail = split_taildata_lenient(base_blob)
+        changed = [name for name, data in edited.items() if data != originals.get(name)]
+        details.append(f"base: {len(base_blob):,} bytes (taildata {len(base_tail)} B); rebuilt: {len(blob):,} bytes (taildata {len(tail)} B); rebuilt identical to base: {blob == base_blob}")
+
+        if changed and blob == base_blob:
+            return "FAILED: the repacker returned the original container unchanged, so the edit is not in it", details
+
+        layout = None
+        try:
+            layout = read_universal_subcontainer_layout(raw)
+        except Exception as exc:
+            details.append(f"rebuilt layout could not be read: {exc}")
+        try:
+            base_layout = read_universal_subcontainer_layout(base_raw)
+        except Exception:
+            base_layout = None
+        details.append(f"layout kind: base={base_layout['kind'] if base_layout else 'unrecognised'}, rebuilt={layout['kind'] if layout else 'unrecognised'}")
+
         files = list_folder_payload_files(stage_folder)
         names = [os.path.basename(p) for p in files]
-        for chunks in extract_original_layout_chunk_options(raw, layout):
-            if len(chunks) != len(files):
-                continue
-            bad = [name for name, data in edited.items() if name not in names or not _chunk_equals(chunks[names.index(name)], data)]
-            return "verified" if not bad else f"FAILED: {', '.join(bad)} inside the rebuilt file does not match the edited data"
-        return f"skipped: rebuilt file has a different slot count than the folder ({len(files)} files)"
+        layout_ok = False
+        if layout:
+            for number, chunks in enumerate(extract_original_layout_chunk_options(raw, layout)):
+                details.append(f"chunk option {number}: {len(chunks)} chunk(s) for {len(files)} folder file(s)")
+                if len(chunks) != len(files):
+                    continue
+                bad = [name for name, data in edited.items() if name not in names or not _chunk_equals(chunks[names.index(name)], data)]
+                if not bad:
+                    layout_ok = True
+                    break
+                for name in bad:
+                    if name in names:
+                        chunk = chunks[names.index(name)]
+                        details.append(f"  {name}: chunk is {len(chunk):,} B, edited file is {len(edited[name]):,} B, first difference at byte {_first_difference(chunk, edited[name])}")
+        if layout_ok:
+            return "verified", details
+
+        missing = []
+        for name, data in edited.items():
+            position = raw.find(data)
+            if position >= 0:
+                details.append(f"{name}: edited bytes found inside the rebuilt container at offset 0x{position:X}")
+            else:
+                original_at = raw.find(originals[name]) if name in originals else -1
+                details.append(f"{name}: edited bytes NOT found in the rebuilt container" + (f"; the ORIGINAL file is still there at 0x{original_at:X}" if original_at >= 0 else ""))
+                missing.append(name)
+        if missing:
+            return f"FAILED: {', '.join(missing)} is not inside the rebuilt container", details
+        return "verified by content search (the container re-read did not line up chunk-for-chunk - see details)", details
     except Exception as exc:  # verification must never break a build
-        return f"skipped: {exc}"
+        return f"skipped: {exc}", details + [f"verification error: {exc}"]
 
 
 def stage_and_rebuild(game: str, folder: str, edited: Dict[str, bytes], work_root: str, verify: bool = True) -> RebuildResult:
@@ -505,12 +581,22 @@ def stage_and_rebuild(game: str, folder: str, edited: Dict[str, bytes], work_roo
     shutil.copytree(folder, stage_folder)
     shutil.copy2(base_path, stage_base)
 
+    originals: Dict[str, bytes] = {}
     for name, data in edited.items():
         target = os.path.join(stage_folder, name)
         if not os.path.isfile(target):
             raise CliError(f"{name} is not in {folder}")
+        with open(target, "rb") as handle:
+            originals[name] = handle.read()
         with open(target, "wb") as handle:
             handle.write(data)
+
+    with open(stage_base, "rb") as handle:
+        base_blob = handle.read()
+    _base_raw, base_tail = split_taildata(base_blob)
+    if len(base_tail) != TAILDATA_LEN:
+        base_tail = base_blob[-TAILDATA_LEN:]
+        warn(f"{os.path.basename(base_path)}: the repacker's taildata rule did not recognise a taildata block; using the last 6 bytes ({base_tail.hex(' ')}) as the Mod Creator does.")
 
     messages: List[str] = []
     rebuilt = repack_from_folder(stage_folder, stage_base, status_callback=lambda text, *_a, **_k: messages.append(str(text)))
@@ -518,19 +604,18 @@ def stage_and_rebuild(game: str, folder: str, edited: Dict[str, bytes], work_roo
         raise CliError("the repacker failed: " + (messages[-1] if messages else "no details were reported"))
     rebuilt_path = rebuilt[0] if isinstance(rebuilt, (tuple, list)) else rebuilt
 
-    with open(stage_base, "rb") as handle:
-        base_tail = handle.read()[-TAILDATA_LEN:]
     with open(rebuilt_path, "rb") as handle:
         rebuilt_blob = handle.read()
-    if len(rebuilt_blob) < TAILDATA_LEN:
-        raise CliError("rebuilt file is too small to contain taildata")
     tail = rebuilt_blob[-TAILDATA_LEN:]
-    if tail != base_tail:
-        warn(f"rebuilt taildata {tail.hex(' ')} differs from the original's {base_tail.hex(' ')}")
+    if len(rebuilt_blob) < TAILDATA_LEN or tail != base_tail:
+        raise CliError(f"rebuilt file does not end with the original taildata ({base_tail.hex(' ')}); refusing to make a mod from it.")
     idx_marker, entry_off, comp = tail[0], int.from_bytes(tail[1:5], "little"), tail[5]
     note = f"taildata {tail.hex(' ').upper()} -> container {idx_marker}, IDX entry at 0x{entry_off:X}, compression marker {comp}"
-    verification = verify_rebuilt(rebuilt_path, stage_folder, edited) if verify else "skipped (--no-verify)"
-    return RebuildResult(folder, rebuilt_path, stage_folder, os.path.basename(rebuilt_path), verification, note, (idx_marker, entry_off, comp))
+    if verify:
+        verification, details = verify_rebuilt(rebuilt_path, stage_base, stage_folder, edited, originals)
+    else:
+        verification, details = "skipped (--no-verify)", []
+    return RebuildResult(folder, rebuilt_path, stage_folder, os.path.basename(rebuilt_path), verification, note, details, (idx_marker, entry_off, comp))
 
 
 # --------------------------------------------------------------------------- mod files
@@ -1115,8 +1200,12 @@ def run_build(args: argparse.Namespace, ops: List[Op], specs: Dict[str, TableSpe
         log(f"  rebuilt   : {result.rebuilt_path}")
         log(f"  {result.taildata_note}")
         log(f"  contents  : {result.verification}")
+        if result.details and result.verification != "verified":
+            for line in result.details:
+                log(f"    {line}")
         if result.verification.startswith("FAILED"):
-            raise CliError("the rebuilt container does not contain the edited data; not creating a mod.")
+            raise CliError("the rebuilt container does not contain the edited data; not creating a mod. "
+                           "The details above show why. Re-run with --no-verify to build the mod anyway.")
 
     description_lines = [f"Built with ae_cli on {datetime.datetime.now():%Y-%m-%d %H:%M}.", "Changes:"] + [c.line().strip() for c in all_changes]
     description = args.description or "\n".join(description_lines)
@@ -1141,7 +1230,7 @@ def run_build(args: argparse.Namespace, ops: List[Op], specs: Dict[str, TableSpe
         "mod_name": name,
         "mod_file": mod_path,
         "mod_sha256": sha256_hex(open(mod_path, "rb").read()),
-        "rebuilt": [{"path": r.rebuilt_path, "folder": r.folder, "verification": r.verification, "taildata": r.taildata_note} for r in results],
+        "rebuilt": [{"path": r.rebuilt_path, "folder": r.folder, "verification": r.verification, "details": r.details, "taildata": r.taildata_note} for r in results],
         "changes": [{"table": c.table, "slot": c.slot + 1, "what": c.what, "old": c.old, "new": c.new} for c in all_changes],
         "records": {f"{key}/{slot + 1}": tables[key].record_hex(slot) for (key, slot) in sorted(touched)},
     }

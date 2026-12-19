@@ -50,6 +50,15 @@ What gets checked
   * apply is all-or-nothing: on any error the IDX, container and ledger are rolled back
   AE_Work/<GAME>/<mod>/build_manifest.json lists every change and the final record bytes of every edited slot.
 
+If "contents : FAILED" appears
+  The rebuilt container is checked two ways: the container is re-read and the edited file's chunk compared, and the container
+  is searched for the edited bytes. FAILED means the edit is really not inside it (or the repacker handed back the original
+  unchanged). The lines under it show both layouts, chunk counts, and whether the ORIGINAL file is still inside. The same
+  text is saved in build_manifest.json. "verified by content search" means the edit is present but the re-read did not line up
+  chunk for chunk (the layout detector is heuristic); the mod is still built. --no-verify skips the check entirely.
+  Note: the stock repacker returns the original container as-is when the folder is unchanged, so a no-change build never
+  exercises the real rebuild code - only a build with an actual edit does.
+
 Experiments that are now one line each
   Control swap to another playable character (is the problem Sayo's data or the method?):
       python ae_cli.py swap --target 19 --source 20 --name "Ryu to Ayane" --apply
