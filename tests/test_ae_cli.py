@@ -570,6 +570,53 @@ class Verification(ProjectCase):
             self.assertIn(f"layout kind: base={kind}, rebuilt={kind}", manifest["rebuilt"][0]["details"], kind)
 
 
+class StrayFiles(ProjectCase):
+    """Explorer / backup files in the unpacked folder must not break a build (the repacker counts every file)."""
+
+    def test_junk_files_are_ignored_with_a_warning(self):
+        for name in ("Thumbs.db", "desktop.ini", "001.xl.bak"):
+            with open(os.path.join(self.unpacked, name), "wb") as handle:
+                handle.write(b"junk")
+        code, out, err = self.swap()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("ignoring 'Thumbs.db'", out + err)
+        self.assertIn("contents  : verified", out)
+        self.assertTrue(os.path.exists(os.path.join(self.unpacked, "Thumbs.db")))  # the source folder is never modified
+
+    def test_unknown_extra_file_gets_a_clear_error_naming_it(self):
+        with open(os.path.join(self.unpacked, "notes.txt"), "wb") as handle:
+            handle.write(b"my notes")
+        code, out, err = self.swap()
+        self.assertEqual(code, 2)
+        self.assertIn("holds 8 file(s) but entry_00000.bin has 7 slot(s)", err)
+        self.assertIn("notes.txt", err)
+        self.assertNotIn("Universal rebuild failed", err)
+
+    def test_extra_file_with_a_payload_like_name_points_to_inspect(self):
+        with open(os.path.join(self.unpacked, "099.xl"), "wb") as handle:
+            handle.write(b"XL")
+        code, out, err = self.swap()
+        self.assertEqual(code, 2)
+        self.assertIn("python ae_cli.py inspect", err)
+
+    def test_inspect_lists_files_and_flags_extras_and_modified_files(self):
+        with open(os.path.join(self.unpacked, "Thumbs.db"), "wb") as handle:
+            handle.write(b"junk")
+        data = bytearray(self.unpacked_001())
+        data[NPC_OFFSET] ^= 0xFF
+        with open(os.path.join(self.unpacked, "001.xl"), "wb") as handle:
+            handle.write(data)
+        code, out, err = run(self.cli, "inspect")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Layout : pairtable, 7 slot(s) in the container; 8 payload file(s)", out)
+        self.assertIn("JUNK/hidden: ignored by builds", out)
+        self.assertIn("likely extras", out)
+        os.remove(os.path.join(self.unpacked, "Thumbs.db"))
+        code, out, err = run(self.cli, "inspect")
+        self.assertIn("npc table; DIFFERS from the copy in the container", out)
+        self.assertIn("officer table", out)
+
+
 class ExistingTools(ProjectCase):
     def test_ae_export_still_works_and_gui_entry_point_still_resolves(self):
         import subprocess

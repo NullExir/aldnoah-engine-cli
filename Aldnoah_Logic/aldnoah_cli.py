@@ -423,6 +423,32 @@ def _chunk_equals(chunk: bytes, data: bytes) -> bool:
     return chunk.startswith(data) and not any(chunk[len(data):])
 
 
+JUNK_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
+JUNK_SUFFIXES = (".bak", ".tmp", ".orig", ".rej", ".swp", "~")
+
+
+def is_junk_name(name: str) -> bool:
+    """Files Explorer, editors or backups drop into a folder; they are never part of a subcontainer."""
+    lowered = name.lower()
+    return lowered in JUNK_NAMES or lowered.endswith(JUNK_SUFFIXES) or lowered.startswith("~$")
+
+
+def is_hidden_or_system(path: str) -> bool:
+    try:
+        return bool(os.stat(path).st_file_attributes & 0x6)  # FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM (Windows only)
+    except (AttributeError, OSError):
+        return False
+
+
+def junk_files(folder: str) -> List[str]:
+    return sorted(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name)) and (is_junk_name(name) or is_hidden_or_system(os.path.join(folder, name))))
+
+
+def looks_out_of_place(name: str) -> bool:
+    """The unpacker names payloads by number (000.xl, 012.bin ...); anything else in the folder is suspicious."""
+    return not re.fullmatch(r"\d+\.[A-Za-z0-9_]+", name)
+
+
 def resolve_in_folder(folder: str, name: str) -> str:
     """The real on-disk spelling of a file in ``folder`` (the schema says ``001.xl``, the unpacker may have written ``001.XL``)."""
     listing = os.listdir(folder)
@@ -595,8 +621,20 @@ def stage_and_rebuild(game: str, folder: str, edited: Dict[str, bytes], work_roo
     stage_folder = os.path.join(work_root, "stage", rel)
     stage_base = os.path.join(os.path.dirname(stage_folder), os.path.basename(base_path))
     os.makedirs(os.path.dirname(stage_folder), exist_ok=True)
-    shutil.copytree(folder, stage_folder)
+    skipped = junk_files(folder)
+    for name in skipped:
+        warn(f"ignoring '{name}' in the unpacked folder (not part of the container).")
+    shutil.copytree(folder, stage_folder, ignore=lambda directory, names: [n for n in names if directory == folder and n in skipped])
     shutil.copy2(base_path, stage_base)
+    expected = sorted({len(option) for option in read_base_chunk_options(base_path)})
+    staged = list_folder_payload_files(stage_folder)
+    if expected and len(staged) not in expected:
+        suspects = [os.path.basename(p) for p in staged if looks_out_of_place(os.path.basename(p))]
+        raise CliError(
+            f"{rel} holds {len(staged)} file(s) but {os.path.basename(base_path)} has {' or '.join(str(n) for n in expected)} slot(s)."
+            + (f" Files that do not look like unpacked payloads: {', '.join(suspects)}." if suspects else " Run:  python ae_cli.py inspect  to list the folder.")
+            + " Move the extra file(s) out of the unpacked folder (or re-unpack) and run again."
+        )
 
     edited = {resolve_in_folder(stage_folder, name): data for name, data in edited.items()}
     originals: Dict[str, bytes] = {}

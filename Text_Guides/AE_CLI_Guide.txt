@@ -44,6 +44,7 @@ Build options (swap and edit)
 Re-using a --name replaces that mod, so "change a value, run again" is one command.
 
 What gets checked
+  * Thumbs.db / desktop.ini / *.bak / hidden files in the unpacked folder are ignored; any other extra file is named in an error
   * before: the unpacked file is compared with the copy inside the base container (warns if the unpacked tree was altered)
   * after rebuild: the rebuilt container must contain the edited file ("contents : verified")
   * after apply: the IDX entry must point at bytes identical to the mod payload ("post-apply check ... OK")
