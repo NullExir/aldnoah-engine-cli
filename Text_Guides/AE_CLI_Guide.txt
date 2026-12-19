@@ -15,9 +15,12 @@ Quick start (Warriors All-Stars, Ryu Hayabusa slot 19 -> Sayo slot 31)
   python ae_cli.py swap --target 19 --source 31 --apply              (build + package + apply)
   python ae_cli.py mod disable "Sayo replaces Ryu Hayabusa"          (undo)
 
-What "swap" does: copies Name/Voice/Model/Moveset/Weapon ID and Param 7-10 from the source record over the target record,
+What "swap" does: copies Voice/Model/Moveset/Weapon ID and Param 7-10 from the source record over the target record,
 and the same for the twin records 100 slots up (131 -> 119), because the stock data keeps a second set of unit records there.
 Use --fields "A,B,C" to copy other fields, --no-twin to leave the twin records alone.
+Name ID is NOT copied: changing it on a slot you play as the leader crashes the game at battle start (tested on Ryu's slot 19).
+The in-game name and menu text already follow Params 8-10, so the swap above shows "Sayo" without it. If you add Name ID
+yourself (--fields, --set, or a whole-record --copy) you get a warning; keep it for NPC-only slots.
 
 Commands
 --------

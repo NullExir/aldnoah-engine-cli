@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
@@ -36,6 +37,7 @@ from .aldnoah_energy import (
     NPC_EDITOR_SCHEMAS,
     OFFICER_EDITOR_SCHEMAS,
     PROJECT_ROOT,
+    BinaryRecordSectionSchema,
     get_game_schema,
     schema_to_ref_dict,
 )
@@ -1186,9 +1188,37 @@ def _short_label(label: str) -> str:
     return label.split("|")[0].strip() or label
 
 
+def warn_leader_unsafe(game: str, ops: Sequence[Op]) -> None:
+    """Warn when an operation changes a field that is known to crash battles for a playable (leader) slot."""
+    unsafe = {norm_key(name) for name in LEADER_UNSAFE_FIELDS.get(game, ())}
+    if not unsafe:
+        return
+    hit: List[str] = []
+    for op in ops:
+        if getattr(op, "table", "") != "npc":
+            continue
+        if isinstance(op, SetOp):
+            names = [op.field]
+        elif isinstance(op, CopyOp):
+            names = op.fields if op.fields is not None else ["Name ID (whole-record copy)"]
+        else:
+            continue
+        for item in names:
+            key = norm_key(item.split(" (")[0])
+            if key in unsafe or key + "id" in unsafe:
+                hit.append(item)
+    if hit:
+        warn(
+            f"changing {', '.join(sorted(set(hit)))} on a slot you can play as the leader crashed the game at battle start in testing "
+            "(the Ryu slot with Ayane's and Sayo's IDs). The in-game name already follows Params 8-10, so you usually do not need it. "
+            "Keep it only for NPC-only slots."
+        )
+
+
 def run_build(args: argparse.Namespace, ops: List[Op], specs: Dict[str, TableSpec], *, default_name: str) -> None:
     game = args.game
     name = (args.name or default_name).strip()
+    warn_leader_unsafe(game, ops)
 
     manager: Optional[HeadlessManager] = None
     if args.apply:
@@ -1544,7 +1574,7 @@ def _add_install(parser: argparse.ArgumentParser) -> None:
 
 def _add_op_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--set", dest="ops", action=_OpAction, const="set", metavar="[TABLE/]SLOTS:FIELD=VALUE",
-                        help='set a field, e.g. --set "19,119:Param 7=100" (slots are the numbers shown in the editor; TABLE = npc (default), officer, officer-stats)')
+                        help='set a field, e.g. --set "19,119:Param 7=100" (slots are the numbers shown in the editor; TABLE = npc (default), officer, officer-stats, or xlNNN for any other XL table, e.g. xl025/19:Col 3=99; see: ae_cli.py show)')
     parser.add_argument("--flag", dest="ops", action=_OpAction, const="flag", metavar="[TABLE/]SLOTS:N=on|off",
                         help='turn a flag on/off, e.g. --flag "19:27=on"')
     parser.add_argument("--copy", dest="ops", action=_OpAction, const="copy", metavar="[TABLE/]SRC:DST[:FIELD,FIELD|all]",
