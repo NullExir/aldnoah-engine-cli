@@ -11,6 +11,22 @@ Everything else (unpacking, the Constellation Mod Manager, the editors, `main.py
 For the GUI, the supported games, the taildata concept and the full feature list, read the
 [upstream README](https://gitlab.com/PythWare/aldnoah-engine) and `Text_Guides/AE_Guide.txt`.
 
+> [!WARNING]
+> **This CLI may not always be as up to date as the current version of the author's toolkit.**
+>
+> Aldnoah Engine (AE) is the *older* version of what is now [GokonSoftworks](https://github.com/PythWare/GokonSoftworks) (GS),
+> which PythWare still develops. When the project was still called Aldnoah Engine, not all of the subcontainer formats had been
+> reverse engineered yet, so AE can miss files when it unpacks a game. Only the current GokonSoftworks fully unpacks everything
+> from all containers, and it keeps getting support for new games and formats that Aldnoah Engine, and therefore this fork, does not have.
+>
+> **This fork is meant to replace Aldnoah Engine, not GokonSoftworks, for editing files.**
+> GokonSoftworks is more architectural software: it no longer ships editors, so other developers can build their own without being
+> confined to a Python implementation. Aldnoah Engine kept all the editors built in, and this fork builds on that. If you need the most
+> complete unpacking, or support for the newest games, use GokonSoftworks.
+
+> [!NOTE]
+> LLM assistance was used to write part of this code.
+
 ## What this fork adds
 
 | Tool | What it does |
@@ -32,7 +48,8 @@ The CLI has only been tested on **Warriors All-Stars** (`WAS`), the only game wh
 ## Requirements
 
 Same as the GUI: Windows, Python 3 and Pillow (`python -m pip install pillow`). tkinter is imported by the shared modules, but no window opens.
-Unpack the game once with the GUI (Main Hub); after that everything below runs from the command line. Back up your game files first.
+Unpack the game once with the GUI (Main Hub); after that everything below runs from the command line. Keep in mind that this is Aldnoah Engine's
+unpacker, which can miss subcontainers (see the warning at the top). Back up your game files first.
 
 ## Quick start: replace Ryu Hayabusa with Sayo
 
@@ -96,12 +113,14 @@ What was found while building this (tested in game on Ryu's slot 19; treat the r
 
 ## Credits and license
 
-- **Aldnoah Engine** is by **PythWare** ([upstream repository](https://gitlab.com/PythWare/aldnoah-engine)).
+- **Aldnoah Engine** is by **PythWare** ([upstream repository](https://gitlab.com/PythWare/aldnoah-engine)), and its current
+  successor is [GokonSoftworks](https://github.com/PythWare/GokonSoftworks).
   All of the unpacker, repacker, Mod Manager, Mod Creator and editors are their work. The name and value documentation bundled with
   the engine comes from Kanbei, Zebuta, TwistZero, The Tempest and Manny; see the upstream README for the full credits.
 - This fork adds `ae_cli.py`, `ae_export.py`, their modules (`Aldnoah_Logic/aldnoah_cli.py`, `aldnoah_export.py`), the tests and the guide in `Text_Guides/AE_CLI_Guide.txt`.
   It also makes small changes to the NPC and Officer editors (Copy buttons for the export) and to `Aldnoah_Logic/__init__.py` (so the CLI doesn't load the GUI).
-- The project keeps the original [license](LICENSE): personal, non-commercial use, and redistributing modified versions requires the
-  author's permission.
+- The project keeps the original [license](LICENSE) unchanged: personal, non-commercial use, and redistributing modified versions requires the
+  author's permission. This fork is published on GitHub **with PythWare's permission**, which was given by email. That permission covers this
+  CLI fork only, it stays non-commercial with no monetization of any kind, and the fork will be taken down if the author asks.
 
 Aldnoah Engine is meant for offline game modding. Use at your own risk.
