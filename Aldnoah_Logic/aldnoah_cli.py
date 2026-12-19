@@ -423,6 +423,17 @@ def _chunk_equals(chunk: bytes, data: bytes) -> bool:
     return chunk.startswith(data) and not any(chunk[len(data):])
 
 
+def resolve_in_folder(folder: str, name: str) -> str:
+    """The real on-disk spelling of a file in ``folder`` (the schema says ``001.xl``, the unpacker may have written ``001.XL``)."""
+    listing = os.listdir(folder)
+    if name in listing:
+        return name
+    matches = [entry for entry in listing if entry.lower() == name.lower() and os.path.isfile(os.path.join(folder, entry))]
+    if len(matches) == 1:
+        return matches[0]
+    raise CliError(f"{name} is not in {folder}")
+
+
 def _has_layout(raw: bytes) -> bool:
     try:
         return read_universal_subcontainer_layout(raw) is not None
@@ -468,7 +479,11 @@ def check_unpacked_matches_base(folder: str, base_path: str, file_names: Sequenc
             if len(chunks) != len(files):
                 continue
             differing = []
-            for name in file_names:
+            for wanted in file_names:
+                try:
+                    name = resolve_in_folder(folder, wanted)
+                except CliError:
+                    continue
                 if name not in names:
                     continue
                 with open(os.path.join(folder, name), "rb") as handle:
@@ -549,6 +564,8 @@ def verify_rebuilt(rebuilt_path: str, base_path: str, stage_folder: str, edited:
                     if name in names:
                         chunk = chunks[names.index(name)]
                         details.append(f"  {name}: chunk is {len(chunk):,} B, edited file is {len(edited[name]):,} B, first difference at byte {_first_difference(chunk, edited[name])}")
+                    else:
+                        details.append(f"  {name}: not among the folder's files ({', '.join(names[:4])} ...)")
         if layout_ok:
             return "verified", details
 
@@ -581,11 +598,10 @@ def stage_and_rebuild(game: str, folder: str, edited: Dict[str, bytes], work_roo
     shutil.copytree(folder, stage_folder)
     shutil.copy2(base_path, stage_base)
 
+    edited = {resolve_in_folder(stage_folder, name): data for name, data in edited.items()}
     originals: Dict[str, bytes] = {}
     for name, data in edited.items():
         target = os.path.join(stage_folder, name)
-        if not os.path.isfile(target):
-            raise CliError(f"{name} is not in {folder}")
         with open(target, "rb") as handle:
             originals[name] = handle.read()
         with open(target, "wb") as handle:

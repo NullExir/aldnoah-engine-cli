@@ -525,6 +525,19 @@ class Verification(ProjectCase):
         self.assertIn("verified by content search", out)
         self.assertTrue(os.path.exists(os.path.join(self.mods, "T.WASM")))
 
+    def test_file_names_with_different_case_than_the_schema(self):
+        """Windows unpacks may spell the files 001.XL while the schema says 001.xl; lookups must not depend on case."""
+        for name in os.listdir(self.unpacked):
+            os.rename(os.path.join(self.unpacked, name), os.path.join(self.unpacked, os.path.splitext(name)[0] + ".XL"))
+        self.assertEqual(self.cli.resolve_in_folder(self.unpacked, "001.xl"), "001.XL")
+        edited = bytearray(build_files()["001.xl"])
+        edited[NPC_OFFSET + 18 * NPC_SIZE] = 0x1E
+        result = self.cli.stage_and_rebuild("WAS", self.unpacked, {"001.xl": bytes(edited)}, os.path.join(self.tmp, "w"))
+        self.assertEqual(result.verification, "verified", result.details)
+        self.assertEqual(self.cli.check_unpacked_matches_base(self.unpacked, self.unpacked + ".bin", ["001.xl"]), [])
+        with self.assertRaises(self.cli.CliError):
+            self.cli.resolve_in_folder(self.unpacked, "099.xl")
+
     def test_verified_for_every_layout_kind(self):
         def offsets(chunks, align=16):
             table_end = 4 + 4 * len(chunks)
