@@ -63,6 +63,24 @@ python ae_cli.py mod disable "Sayo replaces Ryu Hayabusa"            (undo)
 `swap` copies Voice, Model, Moveset and Weapon ID plus Params 7-10 from the source slot to the target slot, and does the same for the
 twin records 100 slots up (131 -> 119), which the game keeps as a second set of unit records. Slot numbers are the ones the editors show.
 
+## Only one mod can be active at a time
+
+Every mod carries a complete rebuilt copy of the game's data container (`entry_00000`), made from the vanilla data plus only that mod's own
+edits, and applying it replaces the container the game reads. Mods therefore do not add up: a second mod takes over and the first one is
+switched off.
+
+- Applying a second mod stops with an error that names the mod it would replace. `--disable-conflicts` turns the first mod off and applies
+  the second one. `--force` applies it anyway, and the game then reads whichever mod was applied last.
+- A mod built on its own contains none of the edits of any other mod. For example, a "Yomi for Opoona" mod made separately has no Sayo swap.
+- To have several swaps at once, build **one** mod that holds all of them: use `edit` with one `--copy` for each record (the slot and its
+  twin 100 slots up) and one for `officer-stats`. This single mod replaces Ryu with Sayo and Opoona with Yomi:
+
+```
+python ae_cli.py edit --copy "npc/31:19:Voice ID,Weapon ID,Moveset ID,Model ID,Param 7,Param 8,Param 9,Param 10" --copy "npc/131:119:Voice ID,Weapon ID,Moveset ID,Model ID,Param 7,Param 8,Param 9,Param 10" --copy "officer-stats/31:19" --copy "npc/32:27:Voice ID,Weapon ID,Moveset ID,Model ID,Param 7,Param 8,Param 9,Param 10" --copy "npc/132:127:Voice ID,Weapon ID,Moveset ID,Model ID,Param 7,Param 8,Param 9,Param 10" --copy "officer-stats/32:27" --name "Sayo for Ryu and Yomi for Opoona" --apply --disable-conflicts
+```
+
+Add `--dry-run` first to see every change. For another swap, add two more `--copy` lines (slot and twin) and one for `officer-stats`.
+
 ## More examples
 
 ```
