@@ -23,6 +23,15 @@ python ae_cli.py show xl025 19 --all                 # one raw row on screen (sl
 ```
 `tools/ae_probe.py` is read-only and uses only the standard library. The scan labels each file by its first four bytes (G1M, G1T, XL and so on) and describes pairtable packs by the types of their items.
 
+## Setting up a new machine
+The README has the step-by-step version ("First-time setup"). What matters for these notes:
+
+- `WAS_Unpacked`, `Mods_Folder` and `AE_Work` are gitignored, so a fresh clone starts empty. `ae_cli.py status` reports `Unpacked data ... [MISSING]`, and `show`, `swap` and `edit` stop with "Unpack the game with Aldnoah Engine first". There is no unpack command in the CLI: unpacking is done once with the GUI (`main.pyw`).
+- The full unpack is about 40 GB (144,447 files). The CLI reads only `Pack_00/entry_00000/` and `Pack_00/entry_00000.bin` (47 files, 3.54 MB) [verified with the synthetic test project, which contains exactly that].
+- Unpack and first apply must happen on an **unmodified** game. The first apply records the container sizes as "original", and `mod disable-all` trims back to them.
+- Applying a mod does not need the unpacked tree. A `.WASM` built elsewhere applied on a fresh checkout after `install-folder` [verified on the synthetic project, not on real game files].
+- `entry_00000.bin` carries the position of its entry in `LINKDATA.IDX`, so reuse it on another machine only for the same game build.
+
 ## Workflow
 - Code changes are delivered as `.patch` files in `git apply` format.
 - `WAS_Unpacked`, `AE_Work`, `Mods_Folder`, `AE_Exports*` and `WAS_Unit_Edits` are gitignored.

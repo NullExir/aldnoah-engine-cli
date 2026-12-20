@@ -51,7 +51,38 @@ Same as the GUI: Windows, Python 3 and Pillow (`python -m pip install pillow`). 
 Unpack the game once with the GUI (Main Hub); after that everything below runs from the command line. Keep in mind that this is Aldnoah Engine's
 unpacker, which can miss subcontainers (see the warning at the top). Back up your game files first.
 
+## First-time setup (and setting up another machine)
+
+A fresh clone contains no game data. `WAS_Unpacked/`, `Mods_Folder/` and `AE_Work/` are gitignored, so they only exist on the machine that
+created them, and the commands below that read the tables fail with "Unpack the game with Aldnoah Engine first" until `WAS_Unpacked` exists.
+
+1. Install Python 3 and Pillow (see Requirements) and clone this repository.
+2. **Start from an unmodified game.** Mods patch `LINKDATA.BIN` and `LINKDATA.IDX` in the game folder. If you unpack a game that is already
+   modded you get the modded tables, and the CLI records the modded container size as the original. To restore a modded game, run
+   `python ae_cli.py mod disable-all` from the checkout that applied the mods, or use Steam's "Verify integrity of game files". Back up first.
+3. **Unpack the game once with the GUI:** run `python main.pyw`, pick Warriors All-Stars and set the path to the game folder
+   (see `Text_Guides/AE_Guide.txt`). This takes several minutes and creates `WAS_Unpacked/` next to the scripts. A full unpack is large
+   (about 40 GB for WAS), but the CLI only reads `WAS_Unpacked/Pack_00/entry_00000/` (the `.XL` tables) and
+   `WAS_Unpacked/Pack_00/entry_00000.bin`, together about 3.5 MB.
+4. Check it, then tell the tool where the game is:
+
+```
+python ae_cli.py status                                   (Unpacked data should say [found])
+python ae_cli.py install-folder "C:\Games\Warriors All-Stars"
+```
+
+**Only applying mods someone else made?** You do not need to unpack. Copy the `.WASM` files into `Mods_Folder/WAS/`, run `install-folder`, then
+`python ae_cli.py mod apply "<mod name>"`.
+
+**Moving to another machine.** The cleanest way is to repeat the steps above there. To skip the long unpack, copy the `entry_00000` folder and
+`entry_00000.bin` from the old machine into `WAS_Unpacked/Pack_00/` on the new one. Only do that when both game installs are the same,
+unmodified build: `entry_00000.bin` carries the position of its entry in `LINKDATA.IDX`, so data from a different build makes a bad mod.
+If you are unsure, unpack again. Do not copy `Mods_Folder/WAS/manager_state.json`, the `.MODS` ledger or `orig_container_sizes.json`; they
+describe the old machine's game folder. Copying the `.WASM` mod files alone is fine.
+
 ## Quick start: replace Ryu Hayabusa with Sayo
+
+Do the setup above first: these commands need `WAS_Unpacked` to exist.
 
 ```
 python ae_cli.py install-folder "C:\Games\Warriors All-Stars"        (once: the folder with LINKDATA.BIN / .IDX)
